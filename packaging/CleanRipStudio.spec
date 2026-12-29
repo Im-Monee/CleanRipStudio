@@ -1,6 +1,8 @@
 # The window. Built by build.py.
 import sys
 
+from PyInstaller.depend.bindepend import get_imports
+
 sys.path.insert(0, SPECPATH)
 from build_info import HOOKS, ICON, ROOT, version_info
 
@@ -47,6 +49,19 @@ def wanted(name):
 
 a.binaries = [entry for entry in a.binaries if wanted(entry[0])]
 a.datas = [entry for entry in a.datas if wanted(entry[0])]
+if sys.platform == "linux":
+    # The parts left out above brought libraries of the system with them, such as GTK.
+    # Keep only those that something still needs. They are the ones outside any folder.
+    libraries = {name: path for name, path, _ in a.binaries if "/" not in name}
+    needed = [path for name, path, _ in a.binaries if "/" in name or name.startswith("libpython")]
+    keep = {name for name in libraries if name.startswith("libpython")}
+    while needed:
+        for name, _ in get_imports(needed.pop()):
+            name = name.rsplit("/", 1)[-1]
+            if name in libraries and name not in keep:
+                keep.add(name)
+                needed.append(libraries[name])
+    a.binaries = [entry for entry in a.binaries if "/" in entry[0] or entry[0] in keep]
 exe = EXE(PYZ(a.pure), a.scripts, a.binaries, a.datas, name="CleanRipStudio", console=False,
           upx=False, icon=ICON,
           version=version_info("CleanRipStudio.exe", "CleanRip Studio"))

@@ -29,6 +29,12 @@ Python, with the libraries it includes, such as OpenSSL
   License: see Python.txt.
   Source: https://www.python.org/downloads/source/
 
+Libraries of Ubuntu and Debian, only in the programs for Linux
+  Such as libsystemd and libgcrypt (GNU LGPL 2.1 or later), libstdc++ and libgcc (GNU GPL 3 with the GCC
+  runtime exception) and the X11 and XCB libraries (MIT). Used without changes.
+  License and source of each one: https://packages.ubuntu.com and
+  https://packages.debian.org
+
 PyInstaller, the part that starts the program
   License: GNU GPL version 2 or later, with an exception that allows programs like
   this one. See PyInstaller.txt.
