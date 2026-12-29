@@ -1,5 +1,6 @@
 """Finding the damage, importing an SD card, and the library."""
 
+import os
 import shutil
 import struct
 from hashlib import sha1
@@ -209,7 +210,9 @@ def test_library_remembers_what_was_checked(tmp_path, sizes, monkeypatch, capsys
     [game] = library.scan(tmp_path)
     assert game.title == "New name" and game.status == ("Redump match", "ok")
     library.check(game, lambda *a: None, Event(), False)
-    (tmp_path / "New name.iso").write_bytes(data[:-1] + b"X")
+    changed = tmp_path / "New name.iso"
+    changed.write_bytes(data[:-1] + b"X")
+    os.utime(changed, (1, 1))  # another date, even where the clock of the system is slow
     [game] = library.scan(tmp_path)
     assert game.record is None
 

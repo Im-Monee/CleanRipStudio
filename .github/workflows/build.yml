@@ -58,9 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Test, build and try in a 32-bit system
-        # The network of the host, because names are not resolved in the one Docker makes here.
+        # The default seccomp profile of Docker blocks the network calls of 32-bit programs.
         run: >
-          docker run --rm --network host --platform linux/386 -v "$PWD:/source" -w /source
+          docker run --rm --security-opt seccomp=unconfined --platform linux/386 -v "$PWD:/source" -w /source
           python:3.14-slim-bookworm linux32 sh packaging/linux-x86.sh
       - uses: actions/upload-artifact@v7
         with:

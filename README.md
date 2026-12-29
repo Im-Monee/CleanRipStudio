@@ -1,8 +1,32 @@
 <p align="center">
-  <img src="cleanripstudio/images/logo.png" alt="CleanRip Studio" width="520">
+  <img src="cleanripstudio/images/logo.png" alt="" width="520">
 </p>
 
-<p align="center"><i>From the disc to a verified collection.</i></p>
+<h1 align="center">CleanRip Studio</h1>
+
+<p align="center">
+  <b>Turns the Wii and GameCube dumps of <a href="https://github.com/emukidid/cleanrip">CleanRip</a> into a verified collection</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Im-Monee/CleanRipStudio/releases/latest"><img src="https://img.shields.io/github/v/release/Im-Monee/CleanRipStudio?label=release&color=e8743b" alt="Latest release"></a>
+  <a href="https://github.com/Im-Monee/CleanRipStudio/releases"><img src="https://img.shields.io/github/downloads/Im-Monee/CleanRipStudio/total?label=downloads&color=4c9a2a" alt="Downloads"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-1b76cc" alt="Platform: Windows and Linux"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/processor-x64%20%2F%20ARM64%20%2F%20x86-7a52c7" alt="Processor: x64, ARM64 and x86"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-0b7fc0" alt="License: GPL 3.0 or later"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Im-Monee/CleanRipStudio/releases/latest">Download</a> •
+  <a href="#features">Features</a> •
+  <a href="#requirements">Requirements</a> •
+  <a href="#install">Install</a> •
+  <a href="#update">Update</a> •
+  <a href="#help">Help</a> •
+  <a href="#documentation">Documentation</a> •
+  <a href="docs/BUILDING.md">Building</a> •
+  <a href="#credits-and-license">Credits and License</a>
+</p>
 
 ---
 
@@ -21,7 +45,7 @@ it shows where. It works on Windows and Linux, with a window or with a numbered 
 > This is an **unofficial** companion tool. It is not made or endorsed by emu_kidid, the author
 > of CleanRip. The code is written with AI assistance.
 
-## What It Does
+## Features
 
 | | |
 |---|---|
@@ -36,7 +60,7 @@ it shows where. It works on Windows and Linux, with a window or with a numbered 
 
 How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 
-## What You Need
+## Requirements
 
 | | |
 |---|---|
@@ -45,7 +69,7 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 | **Free space** | 1.5 GB for a GameCube game, 4.7 GB or 8.5 GB for a Wii game |
 | **Internet** | for the Redump list, the covers, nodtool and the notice of new versions. You can turn it off. |
 
-## How to Install
+## Install
 
 1. Download the file for your computer from [Releases](../../releases/latest). It does not need Python.
 
@@ -66,12 +90,12 @@ To choose the games yourself, use *File > Open CleanRip Folder*, then *Merge and
 same folder as the parts. SD cards are often FAT32, which cannot hold files over 4 GB: in that
 case the program asks for another folder.
 
-## How to Update
+## Update
 
 When a new version is out, the window shows a button that opens the download page. Extract the
 new version over the old one. Your settings are kept.
 
-## Help and Bug Reports
+## Help
 
 Open an [issue](../../issues). Say which system you use, what you did and the message you saw.
 Never attach game files.
