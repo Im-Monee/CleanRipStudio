@@ -1,8 +1,8 @@
-# The window. Build with build-windows.bat.
+# The window. Built by build.py.
 import sys
 
 sys.path.insert(0, SPECPATH)
-from build_info import ICON, ROOT, version_info
+from build_info import HOOKS, ICON, ROOT, version_info
 
 package = ROOT / "cleanripstudio"
 a = Analysis(
@@ -10,13 +10,27 @@ a = Analysis(
     pathex=[str(ROOT)],
     datas=[(str(package / "fonts"), "cleanripstudio/fonts"),
            (str(package / "images"), "cleanripstudio/images")],
+    runtime_hooks=HOOKS,
     excludes=["tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"],
 )
 
 # Qt brings much more than a simple window needs.
 PLUGINS = {"platforms/qwindows.dll", "imageformats/qsvg.dll", "imageformats/qjpeg.dll",
            "imageformats/qico.dll", "iconengines/qsvgicon.dll"}
-QT = {"qt6core.dll", "qt6gui.dll", "qt6widgets.dll", "qt6svg.dll"}
+QT = {"core", "gui", "widgets", "svg"}
+if sys.platform == "linux":
+    PLUGINS = {"platforms/libqxcb.so", "platforms/libqwayland.so",
+               "platformthemes/libqxdgdesktopportal.so", "imageformats/libqsvg.so",
+               "imageformats/libqjpeg.so", "imageformats/libqico.so", "iconengines/libqsvgicon.so",
+               "platforminputcontexts/libcomposeplatforminputcontextplugin.so",
+               "platforminputcontexts/libibusplatforminputcontextplugin.so",
+               "wayland-decoration-client/libadwaita.so",
+               "wayland-decoration-client/libbradient.so",
+               "wayland-graphics-integration-client/libqt-plugin-wayland-egl.so",
+               "wayland-shell-integration/libxdg-shell.so",
+               "xcbglintegrations/libqxcb-egl-integration.so",
+               "xcbglintegrations/libqxcb-glx-integration.so"}
+    QT |= {"dbus", "xcbqpa", "opengl", "waylandclient", "wlshellintegration"}
 
 
 def wanted(name):
@@ -26,7 +40,9 @@ def wanted(name):
     if "/translations/" in name:
         return False
     file = name.rsplit("/", 1)[-1].lower()
-    return file != "opengl32sw.dll" and (not file.startswith("qt6") or file in QT)
+    library = file.removeprefix("lib").split(".")[0]  # libQt6Core.so.6 or Qt6Core.dll
+    return file != "opengl32sw.dll" and (
+        not library.startswith("qt6") or library.removeprefix("qt6") in QT)
 
 
 a.binaries = [entry for entry in a.binaries if wanted(entry[0])]

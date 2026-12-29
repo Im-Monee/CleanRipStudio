@@ -1,4 +1,4 @@
-"""Start of CleanRipStudio-cli.exe: the numbered menu and the commands."""
+"""Start of the CleanRipStudio-cli program: the numbered menu and the commands."""
 
 import sys
 

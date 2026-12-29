@@ -42,10 +42,14 @@ TOOLS = {  # system and processor: file, SHA-256
                          "f65de62c44f0ad5d179eff85bd1e92099713ffacbf717f651fb761129a25c7bc"),
     ("win32", "arm64"): ("nodtool-windows-arm64.exe",
                          "463d5f7fd7d753fde05c6772f8114ec6f8ab6eaf054790ed9b95a89ef8c63526"),
+    ("win32", "x86"): ("nodtool-windows-x86.exe",
+                       "293ad6cb4eed336c65e154878106a8edcc920905cb667e5d04a7baa4c3d65621"),
     ("linux", "x86_64"): ("nodtool-linux-x86_64",
                           "ee8345c004248eb82a86dd0c6068e0fcf3dc75baf68d18fe949bf4589822f5a5"),
     ("linux", "aarch64"): ("nodtool-linux-aarch64",
                            "33e801c0e4aee7e714ad84e89521f50e2f79005571b9d4779b695e44ea21ff99"),
+    ("linux", "i686"): ("nodtool-linux-i686",
+                        "efaa034f4d32a14856d5150c7eee45876ec38c07f75572cb6b4c33423c5850ce"),
 }
 TOOL_QUESTION = (f"This needs nodtool {TOOL_VERSION}, a free program by other people "
                  f"({TOOL_PAGE}).\n\nDownload it now? It is about 3.5 MB, and this is "

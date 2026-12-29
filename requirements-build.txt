@@ -1,2 +1,2 @@
-pyinstaller==6.22.3
+-r requirements-build-cli.txt
 PySide6-Essentials==6.12.1

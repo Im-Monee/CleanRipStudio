@@ -40,20 +40,25 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 
 | | |
 |---|---|
-| **Computer** | Windows, or Linux with Python 3.10 or newer |
+| **Computer** | Windows 10 or newer, or Linux, with a 64-bit Intel, AMD or ARM processor. 32-bit computers get the numbered menu, without the window. |
 | **Dumps** | the folder made by CleanRip, on the SD card or copied to the computer |
 | **Free space** | 1.5 GB for a GameCube game, 4.7 GB or 8.5 GB for a Wii game |
 | **Internet** | for the Redump list, the covers, nodtool and the notice of new versions. You can turn it off. |
 
 ## How to Install
 
-1. Download the program from [Releases](../../releases/latest).
-   - **Windows:** the `windows.zip` file. It does not need Python.
-   - **Linux:** the source code.
+1. Download the file for your computer from [Releases](../../releases/latest). It does not need Python.
+
+   | Computer | Windows | Linux |
+   |---|---|---|
+   | **Intel or AMD, 64-bit** (most computers) | `windows.zip` | `linux-x64.tar.gz` |
+   | **ARM, 64-bit** | `windows-arm64.zip` | `linux-arm64.tar.gz` |
+   | **Intel or AMD, 32-bit** (numbered menu only) | `windows-x86-cli.zip` | `linux-x86-cli.tar.gz` |
+
 2. Extract it to a folder of its own, and keep the files together.
 3. Start it.
    - **Windows:** open `CleanRipStudio.exe`. If SmartScreen stops it, choose *More info*, then *Run anyway*. For the numbered menu, open `CleanRipStudio-cli.exe`.
-   - **Linux:** run `./start-linux.sh`, or `./start-linux.sh --cli` for the numbered menu. The first start downloads the window toolkit.
+   - **Linux:** run `./CleanRipStudio`, or `./CleanRipStudio-cli` for the numbered menu. They need glibc 2.35 or newer, such as Ubuntu 22.04 (on ARM 2.39, such as Ubuntu 24.04; on 32-bit 2.36, such as Debian 12). On an older or different system, use the source code: see [docs/BUILDING.md](docs/BUILDING.md).
 4. Connect the SD card and choose *Import SD Card*. Pick a folder for your games and a format,
    then choose *Import*.
 
@@ -76,7 +81,7 @@ Never attach game files.
 Everything is in [docs/](docs/README.md):
 
 - [docs/DETAILS.md](docs/DETAILS.md): what each function does, and the commands for scripts.
-- [docs/BUILDING.md](docs/BUILDING.md): running from source, the tests and the Windows programs.
+- [docs/BUILDING.md](docs/BUILDING.md): running from source, the tests and building the programs.
 - [docs/CODE.md](docs/CODE.md): how the code is organized, for programmers.
 
 ## Credits and License
