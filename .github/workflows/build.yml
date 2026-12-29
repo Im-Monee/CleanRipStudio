@@ -58,7 +58,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Test, build and try in a 32-bit system
-        run: docker run --rm --platform linux/386 -v "$PWD:/source" -w /source python:3.14-slim-bookworm linux32 sh packaging/linux-x86.sh
+        # The network of the host, because names are not resolved in the one Docker makes here.
+        run: >
+          docker run --rm --network host --platform linux/386 -v "$PWD:/source" -w /source
+          python:3.14-slim-bookworm linux32 sh packaging/linux-x86.sh
       - uses: actions/upload-artifact@v7
         with:
           name: linux-x86
