@@ -1,0 +1,1046 @@
+"""The window."""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
+                           QKeySequence, QPalette, QPixmap)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
+                               QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
+                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+from . import __version__, card, config, diagnose
+from .art import ArtView, LogoView
+from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
+from .diagnose_dialog import DiagnoseDialog
+from .dump import Dump, DumpError, from_iso, from_parts, part_number, plural, scan
+from .export_dialog import ExportDialog
+from .import_dialog import ImportDialog
+from .library_dialog import LibraryDialog
+from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
+                    is_in_place)
+from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, artwork,
+                     newer_version)
+from .region_dialog import RegionDialog
+from .steps import STAGES, STATES, Steps, progress_states
+from .widgets import Dialog, Text, breakable, fit_rows, fix_size, side_panel
+
+########
+# Look #
+########
+
+COVER, DISC = (190, 266), (170, 170)
+LOGO_WIDTH = 380
+IMAGES = Path(__file__).parent / "images"
+THEMES = {
+    "light": dict(window="#f4f5f7", base="#ffffff", text="#1d2129", muted="#69707d",
+                  border="#d5d9e0", button="#ffffff", accent="#1976c9"),
+    "dark": dict(window="#1e2126", base="#272b32", text="#e8eaed", muted="#9aa1ad",
+                 border="#3b414b", button="#30353e", accent="#3d9be9"),
+}
+
+
+def apply_theme(app: QApplication, choice: str) -> None:
+    if choice not in THEMES:
+        dark = app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        choice = "dark" if dark else "light"
+    c = THEMES[choice]
+    palette = QPalette()
+    roles = QPalette.ColorRole
+    for role, key in ((roles.Window, "window"), (roles.Base, "base"), (roles.Text, "text"),
+                      (roles.WindowText, "text"), (roles.Button, "button"),
+                      (roles.ButtonText, "text"), (roles.AlternateBase, "window"),
+                      (roles.Highlight, "accent"), (roles.PlaceholderText, "muted"),
+                      (roles.ToolTipBase, "base"), (roles.ToolTipText, "text")):
+        palette.setColor(role, QColor(c[key]))
+    palette.setColor(roles.HighlightedText, QColor("#ffffff"))
+    for role in (roles.Text, roles.WindowText, roles.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(c["muted"]))
+    app.setPalette(palette)
+    check = (IMAGES / "check.svg").as_posix()
+    app.setStyleSheet(f"""
+        QPushButton {{ background: {c['button']}; border: 1px solid {c['border']};
+            border-radius: 6px; padding: 7px 14px; }}
+        QPushButton:hover, QPushButton:focus {{ border-color: {c['accent']}; }}
+        QPushButton#primary {{ background: {c['accent']}; color: white; font-weight: 600;
+            border-color: {c['accent']}; }}
+        QPushButton:disabled, QPushButton#primary:disabled {{ background: {c['window']}; color: {c['muted']};
+            border-color: {c['border']}; }}
+        QMenuBar {{ background: {c['window']}; border-bottom: 1px solid {c['border']};
+            padding: 3px 12px; }}
+        QMenuBar::item {{ background: transparent; border-radius: 4px; padding: 5px 10px; }}
+        QMenuBar::item:selected {{ background: {c['border']}; }}
+        QMenuBar QPushButton {{ padding: 3px 12px; }}
+        QMenu {{ background: {c['base']}; border: 1px solid {c['border']}; padding: 5px; }}
+        QMenu::item {{ border-radius: 4px; padding: 6px 28px 6px 14px; }}
+        QMenu::item:selected {{ background: {c['accent']}; color: white; }}
+        QMenu::item:disabled {{ background: transparent; color: {c['muted']}; }}
+        QMenu::separator {{ background: {c['border']}; height: 1px; margin: 5px 8px; }}
+        QLineEdit {{ background: {c['base']}; border: 1px solid {c['border']};
+            border-radius: 6px; padding: 6px 8px; }}
+        QCheckBox::indicator, QTableWidget::indicator {{ background: {c['base']}; border: 1px solid {c['muted']};
+            border-radius: 3px; width: 14px; height: 14px; }}
+        QCheckBox::indicator:checked, QTableWidget::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']};
+            image: url("{check}"); }}
+        QCheckBox::indicator:focus {{ border: 2px solid {c['accent']}; width: 12px;
+            height: 12px; }}
+        QCheckBox::indicator:checked:focus {{ border-color: {c['text']}; }}
+        QTableWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
+        QTableWidget::item {{ padding: 4px 8px; }}
+        QHeaderView::section {{ background: {c['window']}; color: {c['muted']}; border: none;
+            border-bottom: 1px solid {c['border']}; padding: 7px 8px; }}
+        QProgressBar {{ background: {c['base']}; border: 1px solid {c['border']};
+            border-radius: 6px; text-align: center; min-height: 20px; }}
+        QProgressBar::chunk {{ background: {c['accent']}; border-radius: 5px; }}
+        QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
+        QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 4px;
+            min-height: 30px; margin: 1px; }}
+        QScrollBar::handle:vertical:hover {{ background: {c['muted']}; }}
+        QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+        QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+        QLabel#title {{ font-size: 17px; font-weight: 600; }}
+        QLabel#muted {{ color: {c['muted']}; }}
+    """)
+    if app.font().family() == "Inter":
+        # A new style sheet brings back the Windows font for lists, menus and messages.
+        app.setFont(app.font())
+
+
+#########################################################
+# Signals                                               #
+# Threads never touch widgets. They send these instead. #
+#########################################################
+
+class Signals(QObject):
+    scanned = Signal(object, object)  # dumps, error text
+    art = Signal(tuple, str, bytes)  # request, "cover" or "disc", b"" if none
+    progress = Signal(str, float)
+    started = Signal(object)  # Job
+    finished = Signal(object)  # Job
+    all_done = Signal(list)  # every Job
+    new_version = Signal(str)
+    cards = Signal(list)  # folders of connected SD cards
+
+
+#################
+# Small windows #
+#################
+
+class SummaryDialog(Dialog):
+    """What happened to each game of a queue."""
+
+    def __init__(self, parent: QWidget, jobs: list[Job]):
+        super().__init__(parent, "Summary", "What happened to each game. For more about one of "
+                         "them, close this window and select it in the list.")
+        self.heading.setText(summary(jobs))
+        table = QTableWidget(len(jobs), 2)
+        table.setHorizontalHeaderLabels(["Game", "Result"])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
+        for column in (0, 1):
+            table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        for row, job in enumerate(jobs):
+            text, state = status(job.outcome)
+            if state == "bad":
+                # The rest is beside the list, when the game is selected.
+                text = str(job.outcome).split(". ")[0].rstrip(".") + "."
+            copy, copy_state = copy_status(job)
+            if copy:
+                text, state = f"{text}. {copy}", state if copy_state == "ok" else copy_state
+            table.setItem(row, 0, QTableWidgetItem(breakable(job.dump.title)))
+            item = QTableWidgetItem(breakable(text))
+            item.setForeground(QColor(STATES[state][0]))
+            table.setItem(row, 1, item)
+        fit_rows(table)
+        table.setMinimumHeight(min(380, 60 + 52 * len(jobs)))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        self.column.addWidget(table)
+        self.column.addWidget(buttons)
+
+
+class SettingsDialog(Dialog):
+    def __init__(self, parent: Window, settings: dict):
+        super().__init__(parent, "Settings", "How the program looks, and what it may do by "
+                         "itself.")
+
+        def reset() -> None:
+            # Done at once, so it also counts if the window is closed without Save.
+            settings["delete_parts"] = "ask"
+            parent.save_settings()
+            self.reset_button.setEnabled(False)
+        self.reset_button = QPushButton("Reset Saved Choices")
+        self.reset_button.setEnabled(settings["delete_parts"] != "ask")
+        self.reset_button.clicked.connect(lambda: reset())
+        self.theme = QComboBox()
+        for label, value in (("Same as System", "system"), ("Light", "light"), ("Dark", "dark")):
+            self.theme.addItem(label, value)
+        self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
+        self.online = QCheckBox("Allow internet access")
+        self.online.setChecked(settings["online"])
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(1, 1)
+        for row, (name, widget, note) in enumerate((
+                ("Theme", self.theme, "The colors of every window."),
+                ("Internet", self.online, "For the covers, the Redump list, nodtool and the "
+                 "notice of new versions. Without it, the program uses what it saved before."),
+                ("Questions", self.reset_button, "Ask again before the parts of a finished game "
+                 "are deleted or kept."))):
+            grid.addWidget(QLabel(name), row * 3, 0)
+            grid.addWidget(widget, row * 3, 1, Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(Text(note, "muted"), row * 3 + 1, 1)
+            grid.setRowMinimumHeight(row * 3 + 2, 10)
+        self.column.addLayout(grid)
+        self.column.addWidget(buttons)
+
+###############
+# Main window #
+###############
+
+class Window(QMainWindow):
+    def __init__(self, app: QApplication):
+        super().__init__()
+        self.app = app
+        self.settings = config.load()
+        self.dumps: list[Dump] = []
+        self.results: dict[tuple, Result | Exception] = {}
+        self.stages: dict[tuple, str] = {}  # the last stage each merge reached
+        self.not_deleted: dict[tuple, list[str]] = {}
+        self.running: Job | None = None
+        self.jobs: list[Job] = []  # the queue of the last start
+        self.cancel: threading.Event | None = None
+        self.scanning = False
+        self.closing = False
+        self.signals = Signals()
+        self.signals.scanned.connect(self.on_scanned)
+        self.signals.art.connect(self.on_art)
+        self.signals.progress.connect(self.on_progress)
+        self.signals.started.connect(self.on_started)
+        self.signals.finished.connect(self.on_finished)
+        self.signals.all_done.connect(self.on_all_done)
+        self.signals.new_version.connect(self.on_new_version)
+        self.signals.cards.connect(self.on_cards)
+        self.cards: list[Path] = []  # connected SD cards with dumps
+        self.looking = False  # for SD cards
+        self.setWindowTitle("CleanRip Studio")
+        fix_size(self, 1060, 740)
+        apply_theme(app, self.settings["theme"])
+        self.build()
+        app.styleHints().colorSchemeChanged.connect(
+            lambda: apply_theme(app, self.settings["theme"]))
+        self.show_dump()
+        self.card_timer = QTimer(self)
+        self.card_timer.setInterval(3000)
+        self.card_timer.timeout.connect(self.look_for_cards)
+        self.card_timer.start()
+        self.look_for_cards()
+        if self.settings["online"]:
+            threading.Thread(target=lambda: self.signals.new_version.emit(newer_version()),
+                             daemon=True).start()
+
+    #######################
+    # Building the window #
+    #######################
+
+    def build_menus(self) -> None:
+        """The menu bar. self.start_actions holds what must wait while a job runs."""
+        def add(menu: QMenu, text: str, action, tip: str, keys: str = "") -> QAction:
+            menu.setToolTipsVisible(True)
+            entry = menu.addAction(text)
+            entry.setToolTip(tip)
+            entry.triggered.connect(lambda: action())
+            if keys:
+                entry.setShortcut(QKeySequence(keys))
+            return entry
+
+        file = self.menuBar().addMenu("&File")
+        self.start_actions = [
+            add(file, "&Import SD Card…", self.open_import,
+                "Merge, verify and save every game on the card at once", "Ctrl+I"),
+            add(file, "&Open CleanRip Folder…", self.open_folder,
+                "Show the dumps in a folder, and choose which ones to merge", "Ctrl+O"),
+            add(file, "Select &Parts…", self.open_parts,
+                "Choose the .part files of one game yourself"),
+            add(file, "&Check ISOs…", self.open_isos,
+                "Look up finished ISOs in Redump, without changing them")]
+        file.addSeparator()
+        self.start_actions.append(add(file, "&Settings…", self.open_settings,
+                "Theme, internet access and saved choices", "Ctrl+,"))
+        file.addSeparator()
+        add(file, "E&xit", self.close,
+                "Close the program", "Ctrl+Q")
+
+        tools = self.menuBar().addMenu("&Tools")
+        self.start_actions.append(add(tools, "&Library…", self.open_library,
+                "All the games in a folder, with cover, format, size and Redump result", "Ctrl+L"))
+        tools.addSeparator()
+        self.export_action = add(tools, "&Export…", self.open_export,
+                "Write a WBFS or RVZ copy of the selected game, after it was checked", "Ctrl+E")
+        self.damage_action = add(tools, "Find the &Damage…", self.open_diagnose,
+                "Show where the selected Wii dump is damaged")
+        self.start_actions.append(add(tools, "Convert &Region…", self.open_region,
+                "Write a copy of an ISO with another region lock"))
+
+        help_menu = self.menuBar().addMenu("&Help")
+        add(help_menu, "&User Guide", lambda: self.open_page(GUIDE_PAGE),
+                "Open the guide on GitHub", "F1")
+        add(help_menu, "&Report a Problem", lambda: self.open_page(ISSUES_PAGE),
+                "Open the list of problems on GitHub")
+        help_menu.addSeparator()
+        add(help_menu, "&About CleanRip Studio", self.open_about,
+                "Version, credits and license")
+
+    def build(self) -> None:
+        def button(text: str, action, primary: bool = False) -> QPushButton:
+            widget = QPushButton(text)
+            widget.clicked.connect(lambda: action())
+            if primary:
+                widget.setObjectName("primary")
+            return widget
+
+        self.build_menus()
+        # Beside the menus, only when there is something to say.
+        self.card_button = button("SD Card Found", self.open_import, primary=True)
+        self.version_button = button("", lambda: self.open_page(RELEASE_PAGE), primary=True)
+        self.corner = QWidget()  # PySide deletes it without this reference
+        notices = QHBoxLayout(self.corner)
+        notices.setContentsMargins(0, 4, 18, 0)
+        notices.setSpacing(8)
+        for widget in (self.card_button, self.version_button):
+            notices.addWidget(widget)
+            widget.hide()
+        self.menuBar().setCornerWidget(self.corner)
+
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Game", "ID", "Region", "Size", "Status"])
+        self.table.verticalHeader().hide()
+        fit_rows(self.table)
+        self.table.setShowGrid(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        header = self.table.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setHighlightSections(False)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.itemSelectionChanged.connect(self.on_selected)
+        self.table.itemChanged.connect(lambda: self.update_buttons())
+        self.select_all = QCheckBox("Select All")
+        self.select_all.clicked.connect(self.check_all)
+
+        self.logo = LogoView(str(IMAGES / "logo.png"), LOGO_WIDTH)
+        self.cover, self.disc = ArtView(*COVER), ArtView(*DISC, disc=True)
+        self.art_request: tuple = ()
+        art = QHBoxLayout()
+        art.setContentsMargins(0, 0, 0, 0)
+        art.addWidget(self.cover)
+        art.addWidget(self.disc)
+        self.title, self.details = Text(style="title"), Text(style="muted")
+        self.notes = Text()
+        self.steps = Steps()
+        self.redump_button = button("Open on Redump", self.open_redump)
+        self.redump_button.setToolTip("The page of this disc on redump.info")
+        self.folder_button = button("Show ISO Folder", self.open_output)
+        self.folder_button.setToolTip("Open the folder with the ISO")
+        self.export_button = button("Export…", self.open_export)
+        self.export_button.setToolTip("Write a smaller copy: WBFS or RVZ")
+        self.damage_button = button("Find the Damage…", self.open_diagnose)
+        self.damage_button.setToolTip("Show where this dump is damaged")
+        # The first steps, shown until a dump is open.
+        self.import_button = button("Import SD Card…", self.open_import)
+        self.open_button = button("Open CleanRip Folder…", self.open_folder)
+        self.first_steps = QWidget()
+        first = QHBoxLayout(self.first_steps)
+        first.setContentsMargins(0, 6, 0, 0)
+        first.addWidget(self.import_button)
+        first.addWidget(self.open_button)
+        first.addStretch()
+        links = QHBoxLayout()
+        links.addWidget(self.redump_button)
+        links.addWidget(self.folder_button)
+        links.addWidget(self.export_button)
+        links.addStretch()
+        side = QVBoxLayout()
+        side.setSpacing(10)
+        self.art = QWidget()
+        self.art.setLayout(art)
+        self.art.setFixedHeight(COVER[1])
+        side.addWidget(self.logo)
+        side.addWidget(self.art)
+        for widget in (self.title, self.details, self.steps):
+            side.addWidget(widget)
+        side.addWidget(self.first_steps)
+        side.addLayout(links)
+        side.addWidget(self.damage_button, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addWidget(self.notes)
+        side.addStretch()
+        middle = QHBoxLayout()
+        middle.setSpacing(16)
+        games = QVBoxLayout()
+        games.setSpacing(8)
+        self.list_hint = Text("Check the games you want, then start with the button below.",
+                              "muted")
+        above = QHBoxLayout()
+        above.setSpacing(18)
+        above.addWidget(self.select_all)
+        above.addWidget(self.list_hint, 1)
+        games.addLayout(above)
+        games.addWidget(self.table, 1)
+        middle.addLayout(games, 1)
+        middle.addWidget(side_panel(side, 410))
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.progress.setFormat("")
+        self.merge_button = button("Merge and Verify", self.toggle_merge, primary=True)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(10)
+        bottom.addWidget(self.progress, 1)
+        bottom.addWidget(self.merge_button)
+
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
+        layout.addLayout(middle, 1)
+        layout.addLayout(bottom)
+        self.setCentralWidget(root)
+
+    #################
+    # Opening dumps #
+    #################
+
+    def open_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self, "Choose the CleanRip Folder or the SD Card", self.settings["last_folder"])
+        if folder:
+            self.load_folder(folder)
+
+    def load_folder(self, folder: str) -> None:
+        self.settings["last_folder"] = folder
+        self.save_settings()
+        self.scanning = True
+        self.progress.setFormat("Looking for dumps…")
+        self.update_buttons()
+
+        def work() -> None:
+            try:
+                self.signals.scanned.emit(scan(Path(folder)), "")
+            except (DumpError, OSError) as error:
+                self.signals.scanned.emit([], str(error))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_scanned(self, dumps: list[Dump], error: str) -> None:
+        self.scanning = False
+        self.progress.setFormat("")
+        if error or not dumps:
+            self.update_buttons()
+            QMessageBox.warning(self, "No Dumps Found",
+                                error or "There are no CleanRip dumps in this folder.")
+            return
+        self.set_dumps(dumps)
+
+    def open_parts(self) -> None:
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Select Every Part of One Game", self.settings["last_folder"],
+            "CleanRip Parts (*.iso);;All Files (*)")
+        if not files:
+            return
+        # File dialogs do not keep the click order, so the part number decides.
+        paths = sorted(map(Path, files), key=lambda p: (
+            part_number(p) is None, part_number(p) or 0, p.name))
+        order = "\n".join(f"{n}. {p.name}" for n, p in enumerate(paths, 1))
+        if len(paths) > 1 and QMessageBox.question(
+                self, "Check the Order", f"The parts will be joined in this order:\n\n{order}"
+                "\n\nIs this correct?") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.set_dumps([from_parts(paths)])
+        except (DumpError, OSError) as error:
+            QMessageBox.warning(self, "Cannot Open the Parts", str(error))
+
+    def open_isos(self) -> None:
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Select the ISOs to Check", self.settings["last_folder"],
+            "Disc Images (*.iso);;All Files (*)")
+        if not files:
+            return
+        try:
+            self.set_dumps([from_iso(Path(name)) for name in files])
+        except DumpError as error:
+            QMessageBox.warning(self, "Cannot Open the ISO", str(error))
+
+    def set_dumps(self, dumps: list[Dump]) -> None:
+        self.dumps = dumps
+        self.table.blockSignals(True)
+        self.table.clearSelection()
+        self.table.setRowCount(len(dumps))
+        for row, dump in enumerate(dumps):
+            values = (breakable(dump.title), dump.header.game_id, dump.header.region,
+                      f"{dump.size / 1e9:.2f} GB", "")
+            for column, value in enumerate(values):
+                self.table.setItem(row, column, QTableWidgetItem(value))
+            self.update_status(row)
+        self.table.blockSignals(False)
+        self.table.selectRow(0)
+        self.show_dump()
+
+    ####################
+    # Showing one dump #
+    ####################
+
+    def current(self) -> Dump | None:
+        row = self.table.currentRow()
+        return self.dumps[row] if 0 <= row < len(self.dumps) else None
+
+    @staticmethod
+    def key(dump: Dump) -> tuple:
+        return tuple(dump.parts)
+
+    def can_start(self, dump: Dump) -> bool:
+        return not dump.parts_deleted and not dump.problems()[0]
+
+    def checked(self) -> list[Dump]:
+        return [dump for row, dump in enumerate(self.dumps)
+                if self.table.item(row, 0).checkState() == Qt.CheckState.Checked]
+
+    def check_all(self, on: bool) -> None:
+        self.table.blockSignals(True)
+        for row, dump in enumerate(self.dumps):
+            if self.can_start(dump):
+                self.set_checked(row, on)
+        self.table.blockSignals(False)
+        self.update_buttons()
+
+    def set_checked(self, row: int, on: bool) -> None:
+        self.table.item(row, 0).setCheckState(
+            Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def update_status(self, row: int) -> None:
+        dump = self.dumps[row]
+        outcome = self.results.get(self.key(dump))
+        text, state = status(outcome)
+        if self.running and dump is self.running.dump:
+            text, state = "Checking" if dump.check_only else "Merging", "todo"
+        elif outcome is None:
+            text, state = ("Error", "bad") if dump.problems()[0] else ("Ready", "todo")
+        item = self.table.item(row, 4)
+        item.setText(text)
+        item.setForeground(QColor(STATES[state][0]))
+        game = self.table.item(row, 0)
+        if len(self.dumps) > 1 and self.can_start(dump):
+            if game.data(Qt.ItemDataRole.CheckStateRole) is None:
+                self.set_checked(row, False)
+        else:
+            game.setData(Qt.ItemDataRole.CheckStateRole, None)  # no box
+
+    def on_selected(self) -> None:
+        self.progress.setValue(0)
+        self.progress.setFormat("")
+        self.show_dump()
+
+    def show_dump(self) -> None:
+        dump = self.current()
+        self.update_buttons()
+        for widget in (self.art, self.steps):
+            widget.setVisible(dump is not None)
+        self.first_steps.setVisible(dump is None)
+        self.show_notices()
+        self.logo.setVisible(dump is None and not self.logo.picture.isNull())
+        if dump is None:
+            self.title.setText("Open a Dump to Begin")
+            self.details.setText("Import the SD card to merge, verify and export every game at "
+                                 "once, or open the CleanRip folder to choose the games yourself.")
+            self.notes.clear()
+            return
+        header, info = dump.header, dump.info
+        files = ["Finished ISO"] if dump.check_only else [
+            "Parts deleted" if dump.parts_deleted else plural(len(dump.parts), "part"),
+            "BCA" if dump.bca else "no BCA", "dumpinfo" if info else "no dumpinfo"]
+        self.title.setText(dump.title)
+        self.details.setText(f"{header.game_id}  ·  {header.system_name}  ·  {header.region}\n"
+                             + ", ".join(files))
+        self.show_steps(dump)
+        self.show_art(dump)
+
+    def show_steps(self, dump: Dump) -> None:
+        errors, warnings = dump.problems()
+        key = self.key(dump)
+        result = self.results.get(key)
+        stage = self.stages.get(key, "merge")
+        done = isinstance(result, Result)
+        failed = isinstance(result, Exception) and not isinstance(
+            result, (Cancelled, AlreadyThere))
+        if isinstance(result, AlreadyThere):
+            warnings = [str(result), *warnings]
+        hashes = dump.info.hashes if dump.info else {}
+        names = ", ".join({"crc32": "CRC32", "md5": "MD5", "sha1": "SHA-1"}[k] for k in hashes)
+
+        states = ["bad" if errors else "todo", "todo", "todo"]
+        if (self.running and dump is self.running.dump) or failed:
+            states = progress_states(stage, failed)
+        elif done:
+            found = {"match": "ok", "no_match": "bad", "unavailable": "warn"}
+            states = ["ok", "ok", found[result.redump.status]]
+        if states[1] == "ok" and not hashes and not dump.check_only:
+            states[1] = "warn"
+
+        whole = is_in_place(dump, dump.folder)
+        texts = ["Use the ISO as it is" if whole else "Merge the parts",
+                 f"Compare with dumpinfo ({names or 'no checksums'})", "Look it up in Redump"]
+        if done:
+            texts[0] = (f"{result.iso.name} is already whole" if result.iso in dump.parts
+                        else f"Merged into {result.iso.name}")
+        elif states[0] == "ok":
+            texts[0] = "The ISO is already whole" if whole else "Parts merged"
+        if dump.check_only:
+            texts[1] = "Checksums calculated" if states[1] == "ok" else "Calculate the checksums"
+        elif states[1] == "ok":
+            texts[1] = f"Identical to dumpinfo ({names})"
+        elif states[1] == "warn":
+            texts[1] = "No dumpinfo checksums to compare with"
+        elif isinstance(result, HashMismatch):
+            texts[1] = f"Different from dumpinfo ({names})"
+        if done and result.redump.status == "match":
+            texts[2] = f"Redump: {result.redump.name} ({result.redump.source})"
+        elif done and result.redump.status == "no_match":
+            texts[2] = f"Not found in Redump ({result.redump.source})"
+        elif done:
+            texts[2] = "Redump could not be checked. Try again when you are online."
+        self.steps.set(states, texts)
+
+        # Matching checksums settle any doubt about the size.
+        notes = [] if done and result.dumpinfo_match else errors + warnings
+        if failed:
+            notes.insert(0, str(result))
+        for job in self.jobs:
+            if job.dump is dump and copy_status(job)[0]:
+                notes.append(copy_status(job)[0])
+        if dump.parts_deleted:
+            notes.append("The .part files were deleted. The ISO is the only copy now.")
+        if key in self.not_deleted:
+            notes.append("Could not delete:\n" + "\n".join(self.not_deleted[key]))
+        self.notes.setText("\n\n".join(notes))
+        # Not useful for a region copy or a modified ISO, but this cannot tell them apart.
+        damaged = isinstance(result, HashMismatch) or (
+            done and not result.dumpinfo_match and result.redump.status == "no_match")
+        self.damage_button.setVisible(damaged and not diagnose.why_not(dump))
+        self.redump_button.setVisible(done)
+        self.folder_button.setVisible(done)
+        self.export_button.setVisible(done and result.iso.is_file())
+
+    def show_art(self, dump: Dump) -> None:
+        online, header = self.settings["online"], dump.header
+        request = (header.game_id, online)
+        if request == self.art_request and "missing" not in (self.cover.state, self.disc.state):
+            return  # already shown or on its way
+        self.art_request = request
+        self.cover.load()
+        self.disc.load()
+
+        def find(kinds: tuple[str, ...]) -> bytes:
+            for kind in kinds:
+                try:
+                    if data := artwork(header, kind, online):
+                        return data
+                except OSError:
+                    pass  # the saved copy cannot be read or written
+            return b""
+
+        def work() -> None:
+            for slot, kinds in (("cover", ("cover3D", "cover")), ("disc", ("disc",))):
+                self.signals.art.emit(request, slot, find(kinds))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_art(self, request: tuple, slot: str, data: bytes) -> None:
+        if request != self.art_request:
+            return
+        view = self.cover if slot == "cover" else self.disc
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            view.show_picture(pixmap)
+        else:
+            view.show_missing()
+
+    ###########
+    # Merging #
+    ###########
+
+    def targets(self) -> list[Dump]:
+        """The games with a check mark, or else the one that is selected."""
+        dump = self.current()
+        return self.checked() or ([dump] if dump and self.can_start(dump) else [])
+
+    def update_buttons(self) -> None:
+        busy = self.cancel is not None
+        dump, targets = self.current(), self.targets()
+        for widget in (*self.start_actions, self.card_button, self.import_button, self.open_button,
+                       self.table, self.select_all):
+            widget.setEnabled(not busy and not self.scanning)
+        possible = sum(self.can_start(dump) for dump in self.dumps)
+        for widget in (self.select_all, self.list_hint):
+            widget.setVisible(len(self.dumps) > 1 and possible > 0)
+        self.select_all.setChecked(0 < possible == len(self.checked()))
+        checking = bool(targets) and all(dump.check_only for dump in targets)
+        text = "Check with Redump" if checking else "Merge and Verify"
+        if len(targets) > 1:
+            text = (f"Check {len(targets)} ISOs" if checking
+                    else f"Merge and Verify {len(targets)} Games")
+        self.merge_button.setText("Cancel" if busy else text)
+        self.merge_button.setEnabled(busy or bool(targets and not self.scanning))
+        result = self.results.get(self.key(dump)) if dump else None
+        self.export_action.setEnabled(not busy and isinstance(result, Result))
+        self.damage_action.setEnabled(not busy and dump is not None
+                                      and not diagnose.why_not(dump))
+        if dump is None:
+            for widget in (self.redump_button, self.folder_button, self.export_button,
+                           self.damage_button):
+                widget.hide()
+
+    def toggle_merge(self) -> None:
+        if self.cancel:
+            self.cancel.set()
+            self.merge_button.setEnabled(False)
+            return
+        try:
+            jobs = plan(self.targets(), self.ask_folder)
+        except Cancelled:
+            return
+        replaced = [job for job in jobs if job.replaces]
+        if replaced:
+            names = "\n".join(job.target.name for job in replaced)
+            question = (f"{names} already exists. Replace it?" if len(replaced) == 1
+                        else f"These files already exist. Replace them?\n\n{names}")
+            if QMessageBox.question(self, "Replace the ISO?", question
+                                    ) != QMessageBox.StandardButton.Yes:
+                return
+            for job in replaced:
+                job.overwrite = True
+        self.start(jobs)
+
+    def start(self, jobs: list[Job]) -> None:
+        for job in jobs:
+            for saved in (self.results, self.not_deleted, self.stages):
+                saved.pop(self.key(job.dump), None)
+            if job.outcome is not None:
+                self.results[self.key(job.dump)] = job.outcome
+            self.update_status(self.dumps.index(job.dump))
+        self.jobs = jobs
+        cancel = self.cancel = threading.Event()
+        self.show_dump()
+        online = self.settings["online"]
+        last = [("", -1)]
+
+        def progress(stage: str, value: float) -> None:
+            step = (stage, int(value * 1000))
+            if step != last[0]:
+                last[0] = step
+                self.signals.progress.emit(stage, value)
+
+        def work() -> None:
+            run_all(jobs, progress, cancel, online, self.signals.started.emit,
+                    self.signals.finished.emit)
+            self.signals.all_done.emit(jobs)
+        threading.Thread(target=work).start()
+
+    def ask_folder(self, dump: Dump, folder: Path, error: OutputError) -> Path:
+        """Another folder for an ISO that cannot be saved in this one."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Choose Another Folder",
+                          breakable(f"{dump.title}.iso cannot be saved here:\n{folder}\n\n{error}"),
+                          parent=self)
+        choose = box.addButton("Choose Folder…", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(choose)
+        box.exec()
+        if box.clickedButton() is not choose:
+            raise Cancelled
+        chosen = QFileDialog.getExistingDirectory(self, "Save the ISO In", str(Path.home()))
+        if not chosen:
+            raise Cancelled
+        return Path(chosen)
+
+    def offer_to_delete(self, jobs: list[Job]) -> None:
+        """After perfect merges, delete the parts if the user wants that."""
+        done = [(job.dump, job.outcome) for job in jobs if isinstance(job.outcome, Result)]
+        ready = [(dump, result) for dump, result in done if deletable_parts(dump, result)]
+        choice = self.settings["delete_parts"]
+        if not ready or choice == "keep":
+            return
+        if choice == "ask":
+            size = sum(dump.size for dump, _ in ready) / 1e9
+            if len(ready) == 1:
+                dump, result = ready[0]
+                names = "\n".join(p.name for p in dump.parts)
+                text = (f"{result.iso.name} is complete: it matches dumpinfo and Redump.\n\n"
+                        f"Delete these files and free {size:.1f} GB?\n\n{names}\n\n")
+            else:
+                names = "\n".join(f"{dump.title}: {plural(len(dump.parts), 'file')}"
+                                  for dump, _ in ready)
+                text = (f"{len(ready)} ISOs are complete: they match dumpinfo and Redump.\n\n"
+                        f"Delete the .part files of these games and free {size:.1f} GB?\n\n"
+                        f"{names}\n\n")
+            box = QMessageBox(QMessageBox.Icon.Question, "Delete the Parts?",
+                              text + "They cannot be recovered.", parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            delete = box.addButton("Delete Parts", QMessageBox.ButtonRole.DestructiveRole)
+            keep = box.addButton("Keep Parts", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(keep)
+            box.setEscapeButton(keep)
+            remember = QCheckBox("Remember my choice")
+            box.setCheckBox(remember)
+            box.exec()
+            choice = "delete" if box.clickedButton() is delete else "keep"
+            if remember.isChecked():
+                self.settings["delete_parts"] = choice
+                self.save_settings()
+        if choice == "delete":
+            for dump, result in ready:
+                try:
+                    failed = delete_parts(dump, result)
+                except DumpError as error:
+                    failed = [str(error)]
+                if failed:
+                    self.not_deleted[self.key(dump)] = failed
+                self.update_status(self.dumps.index(dump))
+
+    def on_started(self, job: Job) -> None:
+        self.running = job
+        self.stages[self.key(job.dump)] = "merge"
+        row = self.dumps.index(job.dump)
+        self.update_status(row)
+        self.table.selectRow(row)
+        self.show_dump()
+
+    def on_progress(self, stage: str, value: float) -> None:
+        dump = self.running.dump
+        if stage in STAGES and self.stages[self.key(dump)] != stage:
+            self.stages[self.key(dump)] = stage
+            self.show_steps(dump)
+        label = {"merge": "Merging", "verify": "Verifying", "redump": "Checking Redump",
+                 "export": "Exporting", "recheck": "Verifying the copy"}[stage]
+        if stage != "redump":
+            label += f"  {value:.0%}"
+        if len(self.jobs) > 1:
+            label = f"{self.jobs.index(self.running) + 1} of {len(self.jobs)}  ·  {label}"
+        self.progress.setValue(int(value * 1000))
+        self.progress.setFormat(label)
+
+    def on_finished(self, job: Job) -> None:
+        self.running = None
+        self.results[self.key(job.dump)] = job.outcome
+        row = self.dumps.index(job.dump)
+        self.update_status(row)
+        if isinstance(job.outcome, Result) and self.table.item(row, 0).checkState(
+                ) == Qt.CheckState.Checked:
+            self.set_checked(row, False)
+        self.show_dump()
+
+    def on_all_done(self, jobs: list[Job]) -> None:
+        cancelled, self.cancel = self.cancel.is_set(), None
+        if self.closing:
+            self.close()
+            return
+        good = all(status(job.outcome)[1] != "bad" and copy_status(job)[1] in ("", "ok")
+                   for job in jobs) and not cancelled
+        self.progress.setValue(1000 if good else 0)
+        self.progress.setFormat("Done" if good else "Cancelled" if cancelled
+                                else summary(jobs) if len(jobs) > 1 else "Failed")
+        self.show_dump()
+        if len(jobs) > 1 or jobs[0].kind:
+            SummaryDialog(self, jobs).exec()
+        self.offer_to_delete(jobs)
+        self.show_dump()
+
+    ###########
+    # Notices #
+    ###########
+
+    def show_notices(self) -> None:
+        """The buttons beside the menus. The menu bar does not follow their size by itself."""
+        self.card_button.setVisible(bool(self.cards) and self.current() is not None)
+        self.version_button.setVisible(bool(self.version_button.text()))
+        self.corner.adjustSize()
+        self.menuBar().setCornerWidget(self.corner)
+        self.corner.show()
+
+    def on_new_version(self, version: str) -> None:
+        if version:
+            self.version_button.setText(f"Get Version {version}")
+            self.show_notices()
+
+    ###############
+    # The SD card #
+    ###############
+
+    def look_for_cards(self) -> None:
+        # A drive that is waking up can take seconds to answer.
+        if self.looking or self.cancel:
+            return
+        self.looking = True
+        threading.Thread(target=lambda: self.signals.cards.emit(card.find()),
+                         daemon=True).start()
+
+    def on_cards(self, cards: list[Path]) -> None:
+        self.looking = False
+        if cards == self.cards:
+            return
+        self.cards = cards
+        self.show_notices()
+        for widget in (self.card_button, self.import_button):
+            widget.setToolTip(f"Found: {cards[0]}" if cards else "")
+        self.import_button.setObjectName("primary" if cards else "")
+        self.import_button.style().unpolish(self.import_button)
+        self.import_button.style().polish(self.import_button)
+
+    def open_import(self) -> None:
+        found = str(self.cards[0]) if self.cards else ""
+        dialog = ImportDialog(self, self.settings, found)
+        if dialog.exec():
+            self.save_settings()
+            self.jobs = []
+            self.set_dumps([job.dump for job in dialog.jobs])
+            self.start(dialog.jobs)
+
+    ###########################
+    # Other windows and links #
+    ###########################
+
+    def open_library(self) -> None:
+        dialog = LibraryDialog(self, self.settings["library"], self.settings["online"])
+        dialog.exec()
+        if dialog.folder != self.settings["library"]:
+            self.settings["library"] = dialog.folder
+            self.save_settings()
+        if dialog.export_result:
+            ExportDialog(self, dialog.export_result, self.settings["online"]).exec()
+
+    def open_diagnose(self) -> None:
+        DiagnoseDialog(self, self.current(), self.settings["online"]).exec()
+
+    def save_settings(self) -> None:
+        try:
+            config.save(self.settings)
+        except OSError:
+            pass  # the settings still apply until the window closes
+
+    def open_region(self) -> None:
+        dump = self.current()
+        result = self.results.get(self.key(dump)) if dump else None
+        merged = result if isinstance(result, Result) and result.iso.is_file() else None
+        RegionDialog(self, self.settings["last_folder"], self.settings["online"], merged).exec()
+
+    def open_export(self) -> None:
+        result = self.results.get(self.key(self.current()))
+        if not isinstance(result, Result):
+            return
+        if not result.iso.is_file():
+            QMessageBox.warning(self, "Cannot Export", f"{result.iso.name} no longer exists.")
+            return
+        ExportDialog(self, result, self.settings["online"]).exec()
+
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(self, self.settings)
+        if dialog.exec():
+            self.settings["theme"] = dialog.theme.currentData()
+            self.settings["online"] = dialog.online.isChecked()
+            self.save_settings()
+            apply_theme(self.app, self.settings["theme"])
+            self.show_dump()
+
+    @staticmethod
+    def open_page(address: str) -> None:
+        QDesktopServices.openUrl(QUrl(address))
+
+    def open_about(self) -> None:
+        box = QMessageBox(QMessageBox.Icon.NoIcon, "About CleanRip Studio",
+                          f"<h3>CleanRip Studio {__version__}</h3>"
+                          "<p>From the disc to a verified collection.</p>"
+                          "<p>An unofficial companion to CleanRip by emu_kidid.<br>"
+                          "Free software under the GNU GPL, version 3 or later.</p>"
+                          f'<p><a href="{HOME_PAGE}">Project page</a></p>', parent=self)
+        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        box.exec()
+
+    def open_redump(self) -> None:
+        result = self.results.get(self.key(self.current()))
+        if isinstance(result, Result):
+            QDesktopServices.openUrl(QUrl(SEARCH_URL.format(sha1=result.hashes["sha1"])))
+
+    def open_output(self) -> None:
+        result = self.results.get(self.key(self.current()))
+        if isinstance(result, Result):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(result.iso.parent)))
+
+    ###########
+    # Closing #
+    ###########
+
+    def closeEvent(self, event) -> None:
+        if self.cancel:
+            # Let the merge stop and delete its unfinished file first.
+            self.closing = True
+            self.cancel.set()
+            event.ignore()
+        else:
+            event.accept()
+
+
+############
+# Starting #
+############
+
+def use_inter(app: QApplication) -> None:
+    """Same font on every system. Without the files, the system font stays."""
+    for path in sorted((Path(__file__).parent / "fonts").glob("*.otf")):
+        QFontDatabase.addApplicationFont(str(path))
+    if "Inter" in QFontDatabase.families():
+        font = QFont("Inter", 9)
+        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        font.setStyleStrategy(QFont.StyleStrategy.NoSubpixelAntialias)
+        app.setFont(font)
+
+
+def use_icon(app: QApplication) -> None:
+    """For the title bars and the taskbar. Without the file, the standard icon stays."""
+    windows = sys.platform == "win32"
+    if windows:
+        # Otherwise the taskbar shows the icon of Python when pythonw runs the program.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CleanRipStudio")
+    path = IMAGES / ("icon.ico" if windows else "icon.png")
+    if path.is_file():
+        app.setWindowIcon(QIcon(str(path)))
+
+
+def main() -> int:
+    args = sys.argv[:1]
+    if sys.platform == "win32" and "QT_QPA_PLATFORM" not in os.environ:
+        # The default Windows engine draws Inter thinner than on other systems.
+        args += ["-platform", "windows:fontengine=freetype"]
+    app = QApplication(args)
+    app.setApplicationName("CleanRip Studio")
+    app.setApplicationVersion(__version__)
+    app.setDesktopFileName("cleanripstudio")  # the dock on Linux finds the icon with it
+    app.setStyle("Fusion")
+    use_inter(app)
+    use_icon(app)
+    window = Window(app)
+    window.show()
+    return app.exec()

@@ -1,0 +1,95 @@
+<p align="center">
+  <img src="cleanripstudio/images/logo.png" alt="CleanRip Studio" width="520">
+</p>
+
+<p align="center"><i>From the disc to a verified collection.</i></p>
+
+---
+
+CleanRip Studio takes the Wii and GameCube dumps that
+[CleanRip](https://github.com/emukidid/cleanrip) writes to an SD card. It joins the parts, proves
+that every byte is right, and saves the games in the format you want. If a Wii dump is damaged,
+it shows where. It works on Windows and Linux, with a window or with a numbered menu.
+
+![The window with four games](docs/window.png)
+
+> [!NOTE]
+> **No game data is included.** You need your own dumps. They are only read: the program never
+> changes them, and it deletes the parts only if you say so.
+
+> [!IMPORTANT]
+> This is an **unofficial** companion tool. It is not made or endorsed by emu_kidid, the author
+> of CleanRip. The code is written with AI assistance.
+
+## What It Does
+
+| | |
+|---|---|
+| **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies and exports them |
+| **Find the damage** | shows which places of a bad Wii dump are damaged, and in which `.part` file |
+| **Library** | all your games with cover, format, size and Redump result: ISO, WBFS, RVZ, WIA and CISO |
+| **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
+| **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
+| **Check ISOs** | looks up ISOs you already have in Redump, without changing them |
+| **Export** | writes a smaller copy: WBFS for USB loaders, or RVZ for Dolphin. The ISO stays as it is. |
+| **Convert region** | writes a copy with another region lock. The language and the game do not change. |
+
+How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
+
+## What You Need
+
+| | |
+|---|---|
+| **Computer** | Windows, or Linux with Python 3.10 or newer |
+| **Dumps** | the folder made by CleanRip, on the SD card or copied to the computer |
+| **Free space** | 1.5 GB for a GameCube game, 4.7 GB or 8.5 GB for a Wii game |
+| **Internet** | for the Redump list, the covers, nodtool and the notice of new versions. You can turn it off. |
+
+## How to Install
+
+1. Download the program from [Releases](../../releases/latest).
+   - **Windows:** the `windows.zip` file. It does not need Python.
+   - **Linux:** the source code.
+2. Extract it to a folder of its own, and keep the files together.
+3. Start it.
+   - **Windows:** open `CleanRipStudio.exe`. If SmartScreen stops it, choose *More info*, then *Run anyway*. For the numbered menu, open `CleanRipStudio-cli.exe`.
+   - **Linux:** run `./start-linux.sh`, or `./start-linux.sh --cli` for the numbered menu. The first start downloads the window toolkit.
+4. Connect the SD card and choose *Import SD Card*. Pick a folder for your games and a format,
+   then choose *Import*.
+
+To choose the games yourself, use *File > Open CleanRip Folder*, then *Merge and Verify*. The ISO then goes in the
+same folder as the parts. SD cards are often FAT32, which cannot hold files over 4 GB: in that
+case the program asks for another folder.
+
+## How to Update
+
+When a new version is out, the window shows a button that opens the download page. Extract the
+new version over the old one. Your settings are kept.
+
+## Help and Bug Reports
+
+Open an [issue](../../issues). Say which system you use, what you did and the message you saw.
+Never attach game files.
+
+## Documentation
+
+Everything is in [docs/](docs/README.md):
+
+- [docs/DETAILS.md](docs/DETAILS.md): what each function does, and the commands for scripts.
+- [docs/BUILDING.md](docs/BUILDING.md): running from source, the tests and the Windows programs.
+- [docs/CODE.md](docs/CODE.md): how the code is organized, for programmers.
+
+## Credits and License
+
+CleanRip Studio is under the [GNU General Public License, version 3](LICENSE) or later.
+
+- The logo and the icon are modified from the CleanRip logo by
+  [emu_kidid](https://github.com/emukidid/cleanrip) (GPL version 2 or later).
+- The list of known discs comes from [Redump](https://redump.info), and the covers from
+  [GameTDB](https://www.gametdb.com).
+- Exporting, finding the damage and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
+  It is not included: the program downloads it after asking you.
+- The window uses Qt for Python and the Inter font. Every license is in
+  [licenses/](licenses/README.txt).
+
+Wii and GameCube are trademarks of Nintendo. This project is not affiliated with Nintendo.

@@ -1,0 +1,205 @@
+"""The logo, and the cover and disc pictures with an animation while they load."""
+
+import math
+
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (QColor, QConicalGradient, QLinearGradient, QPainter, QPainterPath,
+                           QPalette, QPen, QPixmap)
+from PySide6.QtWidgets import QLabel, QWidget
+
+#####################
+# Colors and timing #
+#####################
+
+ACCENT, GLOW = QColor("#3d9be9"), QColor("#8b6cf6")
+FADE = 350  # ms
+
+
+def _alpha(color: QColor, value: float) -> QColor:
+    color = QColor(color)
+    color.setAlphaF(value)
+    return color
+
+
+############
+# The logo #
+############
+
+class LogoView(QLabel):
+    """The logo, scaled once for the screen it is on so that it stays sharp."""
+
+    def __init__(self, path: str, width: int):
+        super().__init__()
+        self.picture = QPixmap(path)
+        self.scaled = QPixmap()
+        self.logo_width = width
+        if not self.picture.isNull():
+            height = width * self.picture.height() / self.picture.width()
+            # One spare pixel, because paintEvent may move the logo by part of a pixel.
+            self.setFixedSize(width + 1, math.ceil(height) + 1)
+        self.setAccessibleName("CleanRip Studio")
+
+    def paintEvent(self, _event) -> None:
+        if self.picture.isNull():
+            return
+        ratio = self.devicePixelRatioF()
+        if self.scaled.isNull() or self.scaled.devicePixelRatio() != ratio:
+            self.scaled = self.picture.scaledToWidth(
+                round(self.logo_width * ratio), Qt.TransformationMode.SmoothTransformation)
+            self.scaled.setDevicePixelRatio(ratio)
+        # At 150% a widget can start in the middle of a pixel, which would blur the logo.
+        corner = self.mapTo(self.window(), QPointF(0, 0)) * ratio
+        QPainter(self).drawPixmap(QPointF(math.ceil(corner.x()) - corner.x(),
+                                          math.ceil(corner.y()) - corner.y()) / ratio,
+                                  self.scaled)
+
+
+####################################################################
+# Covers and discs                                                 #
+# One widget for both, with three states: loading, ready, missing. #
+####################################################################
+
+class ArtView(QWidget):
+    """Shows one picture. States: "loading", "ready" or "missing"."""
+
+    def __init__(self, width: int, height: int, disc: bool = False):
+        super().__init__()
+        self.setFixedSize(width, height)
+        self.disc = disc
+        self.state = "missing"
+        self.pixmap = QPixmap()
+        self.clock = QElapsedTimer()
+        self.clock.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(16)
+        self.timer.timeout.connect(self.tick)
+
+    def _set(self, state: str) -> None:
+        self.state = state
+        self.clock.restart()
+        self.setAccessibleName({"loading": "Loading picture", "ready": "Picture",
+                                "missing": "No picture"}[state])
+        if state == "missing":
+            self.timer.stop()
+        else:
+            self.timer.start()
+        self.update()
+
+    def load(self) -> None:
+        self.pixmap = QPixmap()
+        self._set("loading")
+
+    def show_picture(self, pixmap: QPixmap) -> None:
+        ratio = self.devicePixelRatioF()
+        self.pixmap = pixmap.scaled(self.size() * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation)
+        self.pixmap.setDevicePixelRatio(ratio)
+        self._set("ready")
+
+    def show_missing(self) -> None:
+        self._set("missing")
+
+    def tick(self) -> None:
+        if self.state == "ready" and self.clock.elapsed() > FADE:
+            self.timer.stop()
+        if self.isVisible():
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.state == "ready":
+            p.setOpacity(min(1.0, self.clock.elapsed() / FADE))
+            size = self.pixmap.deviceIndependentSize()
+            p.drawPixmap(QPointF((self.width() - size.width()) / 2,
+                                 (self.height() - size.height()) / 2), self.pixmap)
+            return
+        text = self.palette().color(QPalette.ColorRole.WindowText)
+        shape = QPainterPath()
+        if self.disc:
+            area = QRectF(self.rect()).adjusted(7, 7, -7, -7)
+            hole = area.width() * 0.13
+            shape.addEllipse(area)
+            shape.addEllipse(area.center(), hole, hole)
+        else:
+            area = QRectF(self.rect()).adjusted(12, 6, -12, -6)
+            shape.addRoundedRect(area, 10, 10)
+        p.fillPath(shape, _alpha(text, 0.07))
+        p.setPen(QPen(_alpha(text, 0.16), 1))
+        p.drawPath(shape)
+        if self.state == "loading":
+            self._draw_loading(p, area, shape, text)
+        else:
+            p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+            below = area.adjusted(0, area.height() * 0.45, 0, 0) if self.disc else area
+            p.drawText(below, Qt.AlignmentFlag.AlignCenter,
+                       "No disc art" if self.disc else "No cover found")
+
+    def _draw_loading(self, p: QPainter, area: QRectF, shape: QPainterPath,
+                      text: QColor) -> None:
+        time = self.clock.elapsed() / 1000
+        if self.disc:
+            # A comet running around the edge of a spinning disc.
+            angle = -time * 300 % 360
+            sheen = QConicalGradient(area.center(), angle * 0.4)
+            for stop, value in ((0, 0), (0.12, 0.12), (0.25, 0), (0.5, 0), (0.62, 0.12),
+                                (0.75, 0), (1, 0)):
+                sheen.setColorAt(stop, _alpha(text, value))
+            p.fillPath(shape, sheen)
+            comet = QConicalGradient(area.center(), angle)
+            comet.setColorAt(0, ACCENT)
+            comet.setColorAt(0.3, _alpha(GLOW, 0.75))
+            comet.setColorAt(0.65, _alpha(GLOW, 0))
+            comet.setColorAt(1, _alpha(GLOW, 0))
+            for width, opacity in ((11, 0.2), (4, 1.0)):
+                pen = QPen(comet, width)
+                pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+                p.setOpacity(opacity)
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(area)
+            p.setOpacity(1)
+            head = QPointF(area.center())
+            radius = area.width() / 2
+            head += QPointF(math.cos(math.radians(angle)) * radius,
+                            -math.sin(math.radians(angle)) * radius)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_alpha(ACCENT, 0.3))
+            p.drawEllipse(head, 6, 6)
+            p.setBrush(QColor("white"))
+            p.drawEllipse(head, 2.6, 2.6)
+            return
+        # A band of light crossing the case, above a glowing bar.
+        p.save()
+        p.setClipPath(shape)
+        x = area.left() + (time * 0.55 % 1 * 2.4 - 0.7) * area.width()
+        band = QLinearGradient(x - 70, area.top(), x + 70, area.top() + 60)
+        band.setColorAt(0, _alpha(text, 0))
+        band.setColorAt(0.5, _alpha(text, 0.13))
+        band.setColorAt(1, _alpha(text, 0))
+        p.fillRect(area, band)
+        p.restore()
+
+        track = QRectF(area.left() + 24, area.center().y() - 3, area.width() - 48, 6)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_alpha(text, 0.12))
+        p.drawRoundedRect(track, 3, 3)
+        phase = time * 0.75 % 1
+        eased = phase * phase * (3 - 2 * phase)
+        length = track.width() * 0.45
+        left = track.left() - length + eased * (track.width() + length)
+        beam = QLinearGradient(left, 0, left + length, 0)
+        beam.setColorAt(0, _alpha(GLOW, 0))
+        beam.setColorAt(0.55, GLOW)
+        beam.setColorAt(1, ACCENT)
+        for grow, opacity in ((5, 0.14), (2.5, 0.22), (0, 1.0)):
+            limit, light = QPainterPath(), QPainterPath()
+            limit.addRoundedRect(track.adjusted(-grow, -grow, grow, grow), 3 + grow, 3 + grow)
+            light.addRoundedRect(QRectF(left, track.top(), length, track.height()).adjusted(
+                -grow, -grow, grow, grow), 3 + grow, 3 + grow)
+            p.setOpacity(opacity)
+            p.fillPath(limit.intersected(light), beam)
+        p.setOpacity(1)
+        p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+        p.drawText(area.adjusted(0, area.height() / 2 + 14, 0, 0),
+                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "Loading cover")
