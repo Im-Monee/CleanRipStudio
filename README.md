@@ -63,40 +63,13 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="Library"></a>
-      <p align="center"><b>Library</b><br>all your games, with their Redump result</p>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" alt="About"></a>
-      <p align="center"><b>About</b><br>who made the program and how</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/import.png"><img src="docs/screenshots/import.png" alt="Import SD Card"></a>
-      <p align="center"><b>Import SD Card</b><br>merges, verifies, and saves the whole card</p>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" alt="Settings"></a>
-      <p align="center"><b>Settings</b><br>theme, internet access, and saved pictures</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/export.png"><img src="docs/screenshots/export.png" alt="Export"></a>
-      <p align="center"><b>Export</b><br>a smaller copy for USB loaders or Dolphin</p>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/screenshots/damage.png"><img src="docs/screenshots/damage.png" alt="Find the Damage"></a>
-      <p align="center"><b>Find the Damage</b><br>where a bad dump is damaged</p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="The library with four games" width="99%"></a>
+  <a href="docs/screenshots/import.png"><img src="docs/screenshots/import.png" alt="Importing an SD card" width="49%"></a>
+  <a href="docs/screenshots/export.png"><img src="docs/screenshots/export.png" alt="Exporting a game" width="49%"></a>
+</p>
 
-The games and results in the pictures are examples. The covers and discs come from [GameTDB](https://www.gametdb.com).
+<sub>The games and results are examples. Covers and discs from <a href="https://www.gametdb.com">GameTDB</a>.</sub>
 
 ## Requirements
 
