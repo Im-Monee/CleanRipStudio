@@ -17,8 +17,8 @@ from .widgets import Text
 class DiagnoseDialog(JobDialog):
     def __init__(self, parent: QWidget | None, dump: Dump, online: bool):
         super().__init__(parent, "Find the Damage",
-                         "Wii discs carry checksums for almost all of their data. This reads the "
-                         "whole dump and shows which places fail, and in which file. It needs "
+                         "Wii discs have checksums for almost all of their data. This reads the "
+                         "whole dump and shows which places fail and in which file. It needs "
                          f"{gigabytes(dump.size)} of free space for a while. Your files are "
                          "only read.", "Start")
         self.dump, self.online = dump, online

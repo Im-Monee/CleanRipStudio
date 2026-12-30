@@ -92,7 +92,7 @@ def read_disc(path: Path) -> Disc:
             raise DumpError("This file is not a Wii or GameCube ISO.")
         if size not in dumps.DISC_SIZES:
             raise DumpError("This is not a complete ISO. Merge split parts first; "
-                            "WBFS, RVZ and other compressed files do not work.")
+                            "WBFS, RVZ, and other compressed files do not work.")
         with open(path, "rb") as f:
             f.seek(OFFSETS[header.system])
             code = int.from_bytes(f.read(4), "big")
@@ -174,7 +174,7 @@ def convert(source: Path, code: int, target: Path,
     if code not in disc.targets:
         raise DumpError(f"{disc.header.system_name} discs do not have this region.")
     if target.suffix.lower() != ".iso" or part_number(target) is not None:
-        raise DumpError("The name of the copy must end with .iso, and not be a .part file.")
+        raise DumpError("The name of the copy must end with .iso and cannot be a .part file.")
     temp = target.with_name(target.name + ".partial")
     for path in (target, temp):
         if path.exists() and path.samefile(disc.path):

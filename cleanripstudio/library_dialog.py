@@ -31,7 +31,7 @@ class LibraryDialog(JobDialog):
     def __init__(self, parent: QWidget | None, folder: str, online: bool):
         super().__init__(parent, "Library",
                          "All the games in a folder and in those inside it. Check the ones you "
-                         "want to compare with Redump, to see whether they are exact copies of "
+                         "want to compare with Redump to see whether they are exact copies of "
                          "the original discs. The result is remembered.", "Check with Redump")
         self.folder, self.online = folder, online
         self.games: list[library.Game] = []
@@ -201,7 +201,7 @@ class LibraryDialog(JobDialog):
         if game and game.record and game.record.name:
             text += f"\n\nRedump: {game.record.name}"
         elif game and game.kind != "ISO" and game.record and game.record.status == "no_match":
-            text += ("\n\nMany programs leave unused data out of compressed files. The game can "
+            text += ("\n\nMany programs leave out unused data when they compress files. The game can "
                      "be fine, but Redump cannot confirm it.")
         self.details.setText(text)
 

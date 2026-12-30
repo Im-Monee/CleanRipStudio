@@ -165,7 +165,7 @@ class RegionDialog(Dialog):
         self.cancel, self.outcome = None, outcome
         done = isinstance(outcome, region.Conversion)
         self.progress.setValue(1000 if done else 0)
-        self.progress.setFormat("Done" if done else "Cancelled" if isinstance(outcome, Cancelled)
+        self.progress.setFormat("Done" if done else "Canceled" if isinstance(outcome, Cancelled)
                                 else "Failed")
         self.refresh()
         if self.closing:

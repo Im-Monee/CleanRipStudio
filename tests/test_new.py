@@ -111,7 +111,7 @@ def test_queue_cancel_leaves_the_rest_alone(tmp_path):
     batch.run_all(jobs, lambda *a: None, cancel, False,
                   lambda job: job is jobs[1] and cancel.set())
     assert [batch.status(job.outcome)[0] for job in jobs] == [
-        "Verified", "Cancelled", "Not started"]
+        "Verified", "Canceled", "Not started"]
     assert [p.name for p in out.iterdir()] == ["Alpha.iso"]
 
 

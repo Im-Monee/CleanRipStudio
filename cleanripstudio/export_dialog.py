@@ -141,7 +141,7 @@ class ExportDialog(Dialog):
         self.cancel = None
         done = isinstance(outcome, export.Export)
         self.progress.setValue(1000 if done else 0)
-        self.progress.setFormat("Done" if done else "Cancelled" if isinstance(outcome, Cancelled)
+        self.progress.setFormat("Done" if done else "Canceled" if isinstance(outcome, Cancelled)
                                 else "Failed")
         if done:
             self.show_message(f"Saved as {outcome.path.name}. It holds the same game in "

@@ -19,11 +19,11 @@ class ImportDialog(Dialog):
 
     def __init__(self, parent: QWidget | None, settings: dict, card: str):
         super().__init__(parent, "Import SD Card",
-                         "Merges, verifies and saves every game on the card. Games that are "
-                         "already in the folder are skipped. Nothing on the card changes, unless "
+                         "Merges, verifies, and saves every game on the card. Games that are "
+                         "already in the folder are skipped. Nothing on the card changes unless "
                          "you agree to delete the parts at the end.")
         self.settings, self.jobs = settings, []
-        self.source = PathField(card, "Connect the SD card, or choose its folder")
+        self.source = PathField(card, "Connect the SD card or choose its folder")
         self.target = PathField(settings["library"], "Choose where to keep your games")
         self.format = QComboBox()
         self.format.addItem("ISO", "iso")

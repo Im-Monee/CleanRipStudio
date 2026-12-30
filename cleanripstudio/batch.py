@@ -198,7 +198,7 @@ def status(outcome: Result | Exception | None) -> tuple[str, str]:
     if outcome is None:
         return "Not started", "todo"
     if isinstance(outcome, Cancelled):
-        return "Cancelled", "todo"
+        return "Canceled", "todo"
     if isinstance(outcome, AlreadyThere):
         return "Already there", "ok"
     if isinstance(outcome, Exception):
@@ -217,7 +217,7 @@ def copy_status(job: Job) -> tuple[str, str]:
     if isinstance(job.copy, export.Export):
         return f"{job.kind.upper()} saved, {gigabytes(job.copy.size)}", "ok"
     if job.copy is None or isinstance(job.copy, Cancelled):
-        return f"{job.kind.upper()} cancelled", "todo"
+        return f"{job.kind.upper()} canceled", "todo"
     return f"No {job.kind.upper()}: {job.copy}", "bad"
 
 

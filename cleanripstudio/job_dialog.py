@@ -113,7 +113,7 @@ class JobDialog(Dialog):
         self.cancel = None
         failed = isinstance(outcome, Exception)
         self.progress.setValue(0 if failed else 1000)
-        self.progress.setFormat("Cancelled" if isinstance(outcome, Cancelled)
+        self.progress.setFormat("Canceled" if isinstance(outcome, Cancelled)
                                 else "Failed" if failed else "Done")
         self.refresh()
         self.on_done(outcome)

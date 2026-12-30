@@ -250,10 +250,10 @@ def describe(result: Diagnosis) -> tuple[str, list[str], str]:
         lines.append(f"... and {len(places) - SHOWN} more places")
     if result.bad > result.checked / 2:
         return ("Most of the Disc Fails Its Checksums", lines[:1],
-                "A few scratches cannot do this. Some data is missing, or the files are from "
+                "A few scratches cannot cause this. Some data is missing, or the files are from "
                 "different dumps or in the wrong order. Copy all of them from the SD card "
                 "again, or dump the disc again.")
     files = list(dict.fromkeys(name for p in places for name in p.files))
     return (f"{plural(len(places), 'Damaged Place')}, {_size(result.bad)} in Total", lines,
             f"If this is a copy from the SD card, copy {', '.join(files)} again and try once "
-            "more. If the damage stays, clean the disc and dump it again.")
+            "more. If the damage remains, clean the disc and dump it again.")

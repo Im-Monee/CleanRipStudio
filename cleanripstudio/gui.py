@@ -140,7 +140,8 @@ class SummaryDialog(Dialog):
     """What happened to each game of a queue."""
 
     def __init__(self, parent: QWidget, jobs: list[Job]):
-        super().__init__(parent, "Summary", "What happened to each game. For more about one of "
+        super().__init__(parent, "Summary", "Shows what happened to each game. To learn "
+                         "more about one of "
                          "them, close this window and select it in the list.")
         self.heading.setText(summary(jobs))
         table = QTableWidget(len(jobs), 2)
@@ -175,7 +176,7 @@ class SummaryDialog(Dialog):
 
 class SettingsDialog(Dialog):
     def __init__(self, parent: Window, settings: dict):
-        super().__init__(parent, "Settings", "How the program looks, and what it may do by "
+        super().__init__(parent, "Settings", "How the program looks and what it may do by "
                          "itself.")
 
         def reset() -> None:
@@ -206,7 +207,7 @@ class SettingsDialog(Dialog):
         grid.setColumnStretch(1, 1)
         for row, (name, widget, note) in enumerate((
                 ("Theme", self.theme, "The colors of every window."),
-                ("Internet", self.online, "For the covers, the Redump list, nodtool and the "
+                ("Internet", self.online, "For the covers, the Redump list, nodtool, and the "
                  "notice of new versions. Without it, the program uses what it saved before."),
                 ("Questions", self.reset_button, "Ask again before the parts of a finished game "
                  "are deleted or kept."),
@@ -256,8 +257,8 @@ class AboutDialog(Dialog):
         grid.setVerticalSpacing(12)
         grid.setColumnStretch(1, 1)
         for row, (name, text) in enumerate((
-                ("Development", "The code is written with the help of AI (Claude by Anthropic), "
-                 "from the ideas and decisions of Mone."),
+                ("Development", "The code was written with the help of AI (Claude by Anthropic), "
+                 "based on the ideas and decisions of Mone."),
                 ("Thanks to", "emu_kidid for CleanRip, Redump for the list of discs, GameTDB for "
                  "the covers and discs, and Luke Street for nodtool."),
                 ("License", "Free software under the GNU GPL, version 3 or later."),
@@ -343,30 +344,30 @@ class Window(QMainWindow):
         file = self.menuBar().addMenu("&File")
         self.start_actions = [
             add(file, "&Import SD Card…", self.open_import,
-                "Merge, verify and save every game on the card at once", "Ctrl+I"),
+                "Merge, verify, and save every game on the card at once", "Ctrl+I"),
             add(file, "&Open CleanRip Folder…", self.open_folder,
-                "Show the dumps in a folder, and choose which ones to merge", "Ctrl+O"),
+                "Show the dumps in a folder and choose which ones to merge", "Ctrl+O"),
             add(file, "Select &Parts…", self.open_parts,
                 "Choose the .part files of one game yourself"),
             add(file, "&Check ISOs…", self.open_isos,
-                "Look up finished ISOs in Redump, without changing them")]
+                "Look up finished ISOs in Redump without changing them")]
         file.addSeparator()
         self.start_actions.append(add(file, "&Settings…", self.open_settings,
-                "Theme, internet access and saved choices", "Ctrl+,"))
+                "Theme, internet access, and saved choices", "Ctrl+,"))
         file.addSeparator()
         add(file, "E&xit", self.close,
                 "Close the program", "Ctrl+Q")
 
         tools = self.menuBar().addMenu("&Tools")
         self.start_actions.append(add(tools, "&Library…", self.open_library,
-                "All the games in a folder, with cover, format, size and Redump result", "Ctrl+L"))
+                "All the games in a folder, with cover, format, size, and Redump result", "Ctrl+L"))
         tools.addSeparator()
         self.export_action = add(tools, "&Export…", self.open_export,
-                "Write a WBFS or RVZ copy of the selected game, after it was checked", "Ctrl+E")
+                "Write a WBFS or RVZ copy of the selected game after it was checked", "Ctrl+E")
         self.damage_action = add(tools, "Find the &Damage…", self.open_diagnose,
                 "Show where the selected Wii dump is damaged")
         self.start_actions.append(add(tools, "Convert &Region…", self.open_region,
-                "Write a copy of an ISO with another region lock"))
+                "Write a copy of an ISO with a different region lock"))
 
         help_menu = self.menuBar().addMenu("&Help")
         add(help_menu, "&User Guide", lambda: self.open_page(GUIDE_PAGE),
@@ -375,7 +376,7 @@ class Window(QMainWindow):
                 "Open the list of problems on GitHub")
         help_menu.addSeparator()
         add(help_menu, "&About CleanRip Studio", self.open_about,
-                "Version, credits and license")
+                "Version, credits, and license")
 
     def build(self) -> None:
         def button(text: str, action, primary: bool = False) -> QPushButton:
@@ -631,7 +632,7 @@ class Window(QMainWindow):
         self.logo.setVisible(dump is None and not self.logo.picture.isNull())
         if dump is None:
             self.title.setText("Open a Dump to Begin")
-            self.details.setText("Import the SD card to merge, verify and export every game at "
+            self.details.setText("Import the SD card to merge, verify, and export every game at "
                                  "once, or open the CleanRip folder to choose the games yourself.")
             self.notes.clear()
             return
@@ -699,7 +700,7 @@ class Window(QMainWindow):
             if job.dump is dump and copy_status(job)[0]:
                 notes.append(copy_status(job)[0])
         if dump.parts_deleted:
-            notes.append("The .part files were deleted. The ISO is the only copy now.")
+            notes.append("The .part files were deleted. The ISO is now the only copy.")
         if key in self.not_deleted:
             notes.append("Could not delete:\n" + "\n".join(self.not_deleted[key]))
         self.notes.setText("\n\n".join(notes))
@@ -892,7 +893,7 @@ class Window(QMainWindow):
         good = all(status(job.outcome)[1] != "bad" and copy_status(job)[1] in ("", "ok")
                    for job in jobs) and not cancelled
         self.progress.setValue(1000 if good else 0)
-        self.progress.setFormat("Done" if good else "Cancelled" if cancelled
+        self.progress.setFormat("Done" if good else "Canceled" if cancelled
                                 else summary(jobs) if len(jobs) > 1 else "Failed")
         self.show_dump()
         if len(jobs) > 1 or jobs[0].kind:

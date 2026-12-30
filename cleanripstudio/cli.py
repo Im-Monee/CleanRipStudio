@@ -244,7 +244,7 @@ def execute(jobs: list[Job], settings: dict, checking: bool = False) -> bool:
             if copy_status(job)[0]:
                 print(f"[{MARKS[copy_status(job)[1]]}] {copy_status(job)[0]}")
         elif isinstance(job.outcome, Cancelled):
-            print("\nCancelled. Unfinished files were deleted.")
+            print("\nCanceled. Unfinished files were deleted.")
         else:
             print(f"\nERROR: {job.outcome}")
 
@@ -297,7 +297,7 @@ def find_damage(dump: Dump, settings: dict, output: str | None = None,
     try:
         result = diagnose.diagnose(dump, folder, print_progress)
     except (KeyboardInterrupt, Cancelled):
-        print("\nCancelled. The temporary file was deleted.")
+        print("\nCanceled. The temporary file was deleted.")
         return False
     title, lines, advice = diagnose.describe(result)
     print(f"\n\n{dump.title}: {title}")
@@ -400,7 +400,7 @@ def show_library(folder: Path, settings: dict, check: bool = False,
             except DumpError as error:
                 print(f"\nERROR: {error}")
             except (KeyboardInterrupt, Cancelled):
-                print("\nCancelled.")
+                print("\nCanceled.")
                 break
     print()
     for game in games:
@@ -473,7 +473,7 @@ def export_iso(source: Path, settings: dict, kind: str = "", output: str | None 
             return False
         done = export.export(result, target, print_progress, overwrite=overwrite)
     except (KeyboardInterrupt, Cancelled):
-        print("\nCancelled. The unfinished copy was deleted.")
+        print("\nCanceled. The unfinished copy was deleted.")
         return False
     print(f"\n\nSaved: {done.path}")
     print(f"[OK] The copy holds the same game: {gigabytes(done.size)} instead of "
@@ -531,7 +531,7 @@ def convert(source: Path, settings: dict, name: str = "", output: str | None = N
         done = region.convert(source, code, target, print_progress, overwrite=overwrite,
                               online=settings["online"])
     except (KeyboardInterrupt, Cancelled):
-        print("\nCancelled. The unfinished copy was deleted.")
+        print("\nCanceled. The unfinished copy was deleted.")
         return False
     print(f"\n\nSaved: {done.iso}")
     print(f"[OK] Only the region changed ({disc.region} to {disc.targets[code]}).")
@@ -604,7 +604,7 @@ def menu(settings: dict) -> int:
         print(f"\n1. Open a CleanRip folder\n2. Select the parts of a dump\n"
               f"3. Check finished ISOs with Redump\n4. Export an ISO to WBFS or RVZ\n"
               f"5. Convert the region of an ISO\n"
-              f"6. Import an SD card: merge, verify and export every game\n"
+              f"6. Import an SD card: merge, verify, and export every game\n"
               f"7. Library: the games in a folder\n"
               f"8. Find where a dump is damaged\n"
               f"9. Internet access: {'on' if settings['online'] else 'off'}\n"
@@ -655,7 +655,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="cleanripstudio",
         description="Join and verify the split dumps made by CleanRip. "
-                    "With no command it shows a numbered menu.")
+                    "With no command, it shows a numbered menu.")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command")
     listing = commands.add_parser("list", help="show the dumps found in a folder")
@@ -677,7 +677,7 @@ def main(argv: list[str]) -> int:
     change.add_argument("iso", type=Path)
     change.add_argument("region", choices=["japan", "usa", "europe", "korea"], type=str.lower)
     change.add_argument("-o", "--output", help="folder or .iso file for the copy")
-    whole = commands.add_parser("import", help="merge, verify and export a whole SD card")
+    whole = commands.add_parser("import", help="merge, verify, and export a whole SD card")
     whole.add_argument("card", type=Path, nargs="?", help="default: the connected SD card")
     whole.add_argument("-o", "--output", required=True, help="folder for the games")
     whole.add_argument("--format", choices=["iso", *export.FORMATS], default="iso",

@@ -31,7 +31,7 @@ from .records import Record, remember
 ################################################################
 
 FORMATS = {"wbfs": "WBFS, for USB loaders on the Wii", "rvz": "RVZ, for the Dolphin emulator"}
-NOTES = {"iso": "An exact copy of the disc, and the largest format.",
+NOTES = {"iso": "An exact copy of the disc and the largest format.",
          "wbfs": "Smaller than an ISO. GameCube games do not use it, so they stay ISO.",
          "rvz": "The smallest format. Nothing is lost: it can become the same ISO again."}
 TOOL_PAGE = "https://github.com/encounter/nod"
@@ -52,8 +52,8 @@ TOOLS = {  # system and processor: file, SHA-256
                         "efaa034f4d32a14856d5150c7eee45876ec38c07f75572cb6b4c33423c5850ce"),
 }
 TOOL_QUESTION = (f"This needs nodtool {TOOL_VERSION}, a free program by other people "
-                 f"({TOOL_PAGE}).\n\nDownload it now? It is about 3.5 MB, and this is "
-                 "needed only once.")
+                 f"({TOOL_PAGE}).\n\nDownload it now? It is about 3.5 MB, and you need "
+                 "it only once.")
 
 
 ######################
@@ -210,7 +210,7 @@ def export(result: Result, target: Path, progress: Progress = lambda stage, valu
         if size not in dumps.DISC_SIZES:
             raise DumpError("Only the ISO of a complete disc can be exported.")
         if kind not in formats_for(iso):
-            raise DumpError("Wii games can be exported to .wbfs or .rvz, GameCube games to .rvz.")
+            raise DumpError("Wii games can be exported to .wbfs or .rvz, and GameCube games to .rvz.")
         if name := stray_part(iso):
             raise DumpError(stray_message(name))
         if target.exists() and not overwrite:
