@@ -96,6 +96,18 @@ class ArtView(QWidget):
         self.pixmap.setDevicePixelRatio(ratio)
         self._set("ready")
 
+    def show_data(self, data: bytes) -> None:
+        """Show a downloaded picture, or that there is none."""
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(data):
+            self.show_missing()
+            return
+        if not self.disc and pixmap.width() > pixmap.height():
+            # The whole paper of the case: the front is the right side.
+            front = round(pixmap.height() * self.width() / self.height())
+            pixmap = pixmap.copy(pixmap.width() - front, 0, front, pixmap.height())
+        self.show_picture(pixmap)
+
     def show_missing(self) -> None:
         self._set("missing")
 

@@ -204,6 +204,28 @@ def test_only_the_expected_tool_is_saved(tmp_path, monkeypatch):
     assert not export.tool_ready()
 
 
+# Covers
+
+
+def test_old_covers_with_usb_loader_on_them_are_not_used(tmp_path, monkeypatch):
+    make(tmp_path / "d")
+    header = dump.scan(tmp_path / "d")[0].header
+    old = online.cache_dir() / "art" / "SB4P01-cover3D.png"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"\x89PNG old")
+    asked = []
+
+    def get(url, *_):
+        asked.append(url)
+        if "/coverfull/" in url:
+            return b"\x89PNG whole"
+        raise online.urllib.error.HTTPError(url, 404, "", None, None)
+    monkeypatch.setattr(online, "_get", get)
+    assert online.find_art(header, online.COVER_KINDS) == b"\x89PNG whole"
+    assert asked[0] == "https://art.gametdb.com/wii/coverfullHQ/EN/SB4P01.png"
+    assert not any("cover3D" in url for url in asked)
+
+
 # New versions
 
 

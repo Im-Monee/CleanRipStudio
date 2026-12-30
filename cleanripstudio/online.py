@@ -26,6 +26,10 @@ from .dump import DiscHeader
 DAT_URL = "https://redump.info/datfile/{system}"
 SEARCH_URL = "https://redump.info/discs?q={sha1}"
 ART_URL = "https://art.gametdb.com/wii/{kind}/{lang}/{game_id}.png"
+# Best first. The "coverfull" kinds are the whole paper of the case: back, spine and front.
+# Not "cover3D": those pictures have "USB Loader" written on the spine.
+COVER_KINDS = ("coverfullHQ", "coverfull", "cover")
+DISC_KINDS = ("disc",)
 REPOSITORY = "Im-Monee/CleanRipStudio"
 RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 HOME_PAGE = f"https://github.com/{REPOSITORY}"
@@ -131,8 +135,19 @@ def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
 # Covers #
 ##########
 
+def find_art(header: DiscHeader, kinds: tuple[str, ...], online: bool = True) -> bytes:
+    """Return the PNG of the first kind that exists, or b""."""
+    for kind in kinds:
+        try:
+            if data := artwork(header, kind, online):
+                return data
+        except OSError:
+            pass  # the saved copy cannot be read or written
+    return b""
+
+
 def artwork(header: DiscHeader, kind: str, online: bool = True) -> bytes | None:
-    """Return the PNG for kind 'cover3D', 'cover' or 'disc', or None."""
+    """Return the PNG for one kind of picture, or None."""
     game_id = header.game_id
     if len(game_id) != 6 or not (game_id.isascii() and game_id.isalnum()):
         return None

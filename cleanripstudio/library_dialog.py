@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -15,7 +15,7 @@ from .art import ArtView
 from .dump import DumpError
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
-from .online import RedumpResult, artwork
+from .online import COVER_KINDS, RedumpResult, find_art
 from .steps import STATES
 from .widgets import Text, breakable, fit_rows, fix_size, side_panel
 
@@ -168,22 +168,14 @@ class LibraryDialog(JobDialog):
         self.cover.load()
 
         def work() -> None:
-            data = b""
-            for kind in ("cover3D", "cover"):
-                try:
-                    data = data or artwork(game.header, kind, self.online) or b""
-                except OSError:
-                    pass  # the saved copy cannot be read or written
-            self.art.emit(game.header.game_id, data)
+            self.art.emit(game.header.game_id,
+                          find_art(game.header, COVER_KINDS, self.online))
         threading.Thread(target=work, daemon=True).start()
 
     def on_art(self, game_id: str, data: bytes) -> None:
-        game, pixmap = self.current(), QPixmap()
+        game = self.current()
         if game and game.header.game_id == game_id:
-            if pixmap.loadFromData(data):
-                self.cover.show_picture(pixmap)
-            else:
-                self.cover.show_missing()
+            self.cover.show_data(data)
 
     def show_details(self) -> None:
         game = self.current()

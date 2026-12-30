@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
-                           QKeySequence, QPalette, QPixmap)
+                           QKeySequence, QPalette)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
@@ -25,8 +25,8 @@ from .import_dialog import ImportDialog
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
-from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, artwork,
-                     newer_version)
+from .online import (COVER_KINDS, DISC_KINDS, GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE,
+                     SEARCH_URL, find_art, newer_version)
 from .region_dialog import RegionDialog
 from .steps import STAGES, STATES, Steps, progress_states
 from .widgets import Dialog, Text, breakable, fit_rows, fix_size, side_panel
@@ -655,29 +655,15 @@ class Window(QMainWindow):
         self.cover.load()
         self.disc.load()
 
-        def find(kinds: tuple[str, ...]) -> bytes:
-            for kind in kinds:
-                try:
-                    if data := artwork(header, kind, online):
-                        return data
-                except OSError:
-                    pass  # the saved copy cannot be read or written
-            return b""
-
         def work() -> None:
-            for slot, kinds in (("cover", ("cover3D", "cover")), ("disc", ("disc",))):
-                self.signals.art.emit(request, slot, find(kinds))
+            for slot, kinds in (("cover", COVER_KINDS), ("disc", DISC_KINDS)):
+                self.signals.art.emit(request, slot, find_art(header, kinds, online))
         threading.Thread(target=work, daemon=True).start()
 
     def on_art(self, request: tuple, slot: str, data: bytes) -> None:
         if request != self.art_request:
             return
-        view = self.cover if slot == "cover" else self.disc
-        pixmap = QPixmap()
-        if pixmap.loadFromData(data):
-            view.show_picture(pixmap)
-        else:
-            view.show_missing()
+        (self.cover if slot == "cover" else self.disc).show_data(data)
 
     ###########
     # Merging #

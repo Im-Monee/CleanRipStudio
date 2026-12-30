@@ -119,3 +119,29 @@ def test_long_paths_are_shortened_but_kept(app):
     field.resize(200, 30)
     assert field.text() == "/x" * 200 == field.toolTip()
     assert "…" in field.displayText() and len(field.displayText()) < 200
+
+
+# Covers
+
+
+def test_only_the_front_of_a_whole_cover_is_shown(app):
+    from PySide6.QtCore import QBuffer
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    paper = QImage(1024, 680, QImage.Format.Format_RGB32)
+    paper.fill(QColor("red"))  # the back and the spine
+    painter = QPainter(paper)
+    painter.fillRect(538, 0, 486, 680, QColor("blue"))
+    painter.end()
+    buffer = QBuffer()
+    buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+    paper.save(buffer, "PNG")
+    view = gui.ArtView(*gui.COVER)
+    view.show_data(bytes(buffer.data()))
+    shown = view.pixmap.toImage()
+    assert view.state == "ready"
+    assert view.pixmap.deviceIndependentSize().toTuple() == gui.COVER
+    for x in (2, shown.width() - 3):
+        assert shown.pixelColor(x, shown.height() // 2) == QColor("blue")
+    view.show_data(b"")
+    assert view.state == "missing"
