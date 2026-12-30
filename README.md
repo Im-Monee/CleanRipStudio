@@ -64,9 +64,9 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 ## Screenshots
 
 <p align="center">
-  <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="The library with four games" width="99%"></a>
-  <a href="docs/screenshots/import.png"><img src="docs/screenshots/import.png" alt="Importing an SD card" width="49%"></a>
-  <a href="docs/screenshots/export.png"><img src="docs/screenshots/export.png" alt="Exporting a game" width="49%"></a>
+  <a href="docs/screenshots/library-window.png"><img src="docs/screenshots/library-window.png" alt="The library with four games" width="99%"></a>
+  <a href="docs/screenshots/import-window.png"><img src="docs/screenshots/import-window.png" alt="Importing an SD card" width="49%"></a>
+  <a href="docs/screenshots/export-window.png"><img src="docs/screenshots/export-window.png" alt="Exporting a game" width="49%"></a>
 </p>
 
 <sub>The games and results are examples. Covers and discs from <a href="https://www.gametdb.com">GameTDB</a>.</sub>
