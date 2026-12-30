@@ -108,6 +108,7 @@ The exit code is 0 only if everything worked. For `diagnose` it means that no da
 
 ## Internet
 
-Covers and disc pictures come from GameTDB: only the game ID is sent. The Redump list comes from
+Covers and disc pictures come from GameTDB. They are downloaded only when you click the arrow in
+their place, and only the game ID is sent. *File > Settings* can delete all of them. The Redump list comes from
 redump.info. At start the program asks GitHub for the number of the latest version. You can turn
 all of this off with *Allow internet access* in *File > Settings*.

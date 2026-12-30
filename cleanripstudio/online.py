@@ -171,6 +171,20 @@ def artwork(header: DiscHeader, kind: str, online: bool = True) -> bytes | None:
     return None
 
 
+def saved_art() -> list[Path]:
+    """Every cover and disc that was downloaded."""
+    return sorted((cache_dir() / "art").glob("*.png"))
+
+
+def delete_art() -> None:
+    """Delete them. A picture that is in use stays."""
+    for path in saved_art():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
 ################
 # New versions #
 ################

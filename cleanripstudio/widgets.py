@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QLayout, QLineEdit, QScrollArea,
-                               QTableWidget, QHeaderView, QVBoxLayout, QWidget)
+                               QTableWidget, QTableWidgetItem, QHeaderView, QVBoxLayout, QWidget)
 
 #########
 # Texts #
@@ -79,6 +79,94 @@ def fit_rows(table: QTableWidget) -> None:
     table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 
 
+class Columns(QObject):
+    """Lets the user set the width of each column. Together they always fill the list.
+
+    A column that grows takes the space from the ones after it, down to their smallest width.
+    A longer text ends with "…". The first column follows the size of the window.
+    """
+
+    FIRST, OTHERS = 100, 56  # the smallest widths
+
+    def __init__(self, table: QTableWidget):
+        super().__init__(table)
+        self.table, self.header = table, table.horizontalHeader()
+        self.chosen = False  # the user set a width, so the texts no longer decide
+        self.busy = False
+        table.setWordWrap(False)
+        table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.header.setMinimumSectionSize(20)
+        self.header.sectionResized.connect(self.on_resized)
+        table.viewport().installEventFilter(self)
+
+    def smallest(self, column: int) -> int:
+        return max(self.OTHERS if column else self.FIRST, self.header.sectionSizeHint(column))
+
+    def widths(self) -> list[int]:
+        return [self.header.sectionSize(n) for n in range(self.header.count())]
+
+    def fit(self) -> None:
+        """Make room for the texts, unless the user chose the widths."""
+        widths = self.widths()
+        if not self.chosen:
+            widths[1:] = [max(self.smallest(n), self.table.sizeHintForColumn(n))
+                          for n in range(1, len(widths))]
+        self.fill(widths)
+
+    def fill(self, widths: list[int]) -> None:
+        """Give the first column what is left. If that is too little, the others shrink."""
+        widths[0] = self.table.viewport().width() - sum(widths[1:])
+        missing = self.smallest(0) - widths[0]
+        for n in range(1, len(widths)):
+            if missing <= 0:
+                break
+            less = min(missing, widths[n] - self.smallest(n))
+            widths[n] -= less
+            widths[0] += less
+            missing -= less
+        self.apply(widths)
+
+    def apply(self, widths: list[int]) -> None:
+        self.busy = True
+        for n, width in enumerate(widths):
+            self.header.resizeSection(n, width)
+        self.busy = False
+
+    def on_resized(self, column: int, old: int, new: int) -> None:
+        if self.busy:
+            return
+        widths = self.widths()
+        widths[column] = old
+        if column < len(widths) - 1:  # the end of the last one is the end of the list
+            self.chosen = True
+            wanted = max(new, self.smallest(column)) - old
+            if wanted < 0:
+                widths[column + 1] -= wanted
+                widths[column] += wanted
+            for n in range(column + 1, len(widths)):
+                if wanted <= 0:
+                    break
+                less = min(wanted, widths[n] - self.smallest(n))
+                widths[n] -= less
+                widths[column] += less
+                wanted -= less
+        self.apply(widths)
+
+    def eventFilter(self, _object: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Resize:
+            self.fit()
+        return False
+
+
+def cell(text: str) -> QTableWidgetItem:
+    """One text in a list. The tooltip has all of it, for a narrow column."""
+    item = QTableWidgetItem(text)
+    item.setToolTip(text)
+    return item
+
+
 def side_panel(layout: QLayout, width: int) -> QScrollArea:
     """The column beside a list. It scrolls if there is too much text."""
     content = QWidget()
@@ -103,6 +191,13 @@ def fix_size(window: QWidget, width: int, height: int) -> None:
     """Give a window its only size, or a smaller one if the screen is small."""
     screen = window.screen().availableGeometry()
     window.setFixedSize(min(width, screen.width()), min(height, screen.height() - 40))
+
+
+def smallest_size(window: QWidget, width: int, height: int) -> None:
+    """Start a window at its smallest size. The user can make it larger."""
+    screen = window.screen().availableGeometry()
+    window.setMinimumSize(min(width, screen.width()), min(height, screen.height() - 40))
+    window.resize(window.minimumSize())
 
 
 class Dialog(QDialog):

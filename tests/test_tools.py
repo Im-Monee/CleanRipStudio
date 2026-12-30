@@ -268,10 +268,18 @@ def test_window_library(tmp_path, window, sizes):
     assert dialog.table.rowCount() == 3
     dialog.table.selectRow(1)
     assert not dialog.export_button.isEnabled()
+    assert not dialog.start_button.isVisible()  # nothing has a check mark
+    dialog.set_checked(1, True)
+    assert dialog.start_button.isVisible() and dialog.start_button.text() == "Check with Redump"
     dialog.toggle()
     wait(dialog)
     assert dialog.table.item(1, 5).text() == "Redump match"
     assert "1 in Redump" in dialog.summary.text() and dialog.export_button.isEnabled()
+    assert dialog.selected() == [] and not dialog.start_button.isVisible()
+    dialog.select_all.click()
+    assert dialog.selected() == [0, 1, 2] and dialog.start_button.text() == "Check 3 with Redump"
+    dialog.select_all.click()
+    assert dialog.selected() == []
     dialog.export()
     assert dialog.export_result.iso.name == "Known.iso" and not dialog.isVisible()
 

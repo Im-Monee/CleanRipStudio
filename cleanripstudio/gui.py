@@ -11,12 +11,12 @@ from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
                            QKeySequence, QPalette)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
-                               QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+                               QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, card, config, diagnose
-from .art import ArtView, LogoView
+from .art import GameArt, LogoView
 from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
 from .diagnose_dialog import DiagnoseDialog
 from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, part_number, plural, scan
@@ -25,11 +25,12 @@ from .import_dialog import ImportDialog
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
-from .online import (COVER_KINDS, DISC_KINDS, GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE,
-                     SEARCH_URL, find_art, newer_version)
+from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, delete_art,
+                     newer_version, saved_art)
 from .region_dialog import RegionDialog
 from .steps import STAGES, STATES, Steps, progress_states
-from .widgets import Dialog, Text, breakable, fit_rows, fix_size, side_panel
+from .widgets import (Columns, Dialog, Text, breakable, cell, fit_rows, side_panel,
+                      smallest_size)
 
 ########
 # Look #
@@ -106,6 +107,10 @@ def apply_theme(app: QApplication, choice: str) -> None:
         QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         QLabel#title {{ font-size: 17px; font-weight: 600; }}
         QLabel#muted {{ color: {c['muted']}; }}
+        QLabel#maker {{ background: {c['accent']}; color: white; font-weight: 600;
+            border-radius: 12px; padding: 5px 16px; }}
+        QFrame#card {{ background: {c['base']}; border: 1px solid {c['border']};
+            border-radius: 8px; }}
     """)
     if app.font().family() == "Inter":
         # A new style sheet brings back the Windows font for lists, menus and messages.
@@ -119,7 +124,6 @@ def apply_theme(app: QApplication, choice: str) -> None:
 
 class Signals(QObject):
     scanned = Signal(object, object)  # dumps, error text
-    art = Signal(tuple, str, bytes)  # request, "cover" or "disc", b"" if none
     progress = Signal(str, float)
     started = Signal(object)  # Job
     finished = Signal(object)  # Job
@@ -182,6 +186,10 @@ class SettingsDialog(Dialog):
         self.reset_button = QPushButton("Reset Saved Choices")
         self.reset_button.setEnabled(settings["delete_parts"] != "ask")
         self.reset_button.clicked.connect(lambda: reset())
+        self.pictures_button = QPushButton("Delete Covers and Discs")
+        self.pictures_button.clicked.connect(lambda: self.delete_pictures())
+        self.pictures_note = Text(style="muted")
+        self.count_pictures()
         self.theme = QComboBox()
         for label, value in (("Same as System", "system"), ("Light", "light"), ("Dark", "dark")):
             self.theme.addItem(label, value)
@@ -201,13 +209,77 @@ class SettingsDialog(Dialog):
                 ("Internet", self.online, "For the covers, the Redump list, nodtool and the "
                  "notice of new versions. Without it, the program uses what it saved before."),
                 ("Questions", self.reset_button, "Ask again before the parts of a finished game "
-                 "are deleted or kept."))):
+                 "are deleted or kept."),
+                ("Pictures", self.pictures_button, self.pictures_note))):
             grid.addWidget(QLabel(name), row * 3, 0)
             grid.addWidget(widget, row * 3, 1, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(Text(note, "muted"), row * 3 + 1, 1)
+            grid.addWidget(Text(note, "muted") if isinstance(note, str) else note, row * 3 + 1, 1)
             grid.setRowMinimumHeight(row * 3 + 2, 10)
         self.column.addLayout(grid)
         self.column.addWidget(buttons)
+
+    def count_pictures(self) -> None:
+        sizes = [path.stat().st_size for path in saved_art()]
+        self.pictures_button.setEnabled(bool(sizes))
+        self.pictures_note.setText(
+            f"{plural(len(sizes), 'picture')} from GameTDB, {sum(sizes) / 1024**2:.1f} MB. You can "
+            "download them again." if sizes else "No covers or discs from GameTDB are saved.")
+
+    def delete_pictures(self) -> None:
+        delete_art()  # at once, like the choices above
+        self.count_pictures()
+        self.fit()
+
+
+class AboutDialog(Dialog):
+    """Who made the program, how, and with whose help."""
+
+    WIDTH = 560
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent, "About CleanRip Studio",
+                         "From the disc to a verified collection.")
+        self.heading.setText(f"CleanRip Studio {__version__}")
+        maker = QLabel("Made by Mone")
+        maker.setObjectName("maker")
+        logo = LogoView(str(IMAGES / "logo.png"), 300)
+        for place, widget in enumerate((logo, self.heading, self.description, maker)):
+            self.column.removeWidget(widget)
+            self.column.insertWidget(place, widget, 0, Qt.AlignmentFlag.AlignHCenter)
+        for text in (self.heading, self.description):
+            text.setWordWrap(False)
+        card = QFrame()
+        card.setObjectName("card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(18, 16, 18, 16)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        for row, (name, text) in enumerate((
+                ("Development", "The code is written with the help of AI (Claude by Anthropic), "
+                 "from the ideas and decisions of Mone."),
+                ("Thanks to", "emu_kidid for CleanRip, Redump for the list of discs, GameTDB for "
+                 "the covers and discs, and Luke Street for nodtool."),
+                ("License", "Free software under the GNU GPL, version 3 or later."),
+                ("Unofficial", "Not made or endorsed by the author of CleanRip, and not "
+                 "affiliated with Nintendo."))):
+            grid.addWidget(Text(name, "muted"), row, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(Text(text), row, 1)
+        self.column.addWidget(card)
+        row = QHBoxLayout()
+        for text, page in (("Project Page", HOME_PAGE), ("User Guide", GUIDE_PAGE)):
+            link = QPushButton(text)
+            link.setAutoDefault(False)
+            link.clicked.connect(lambda _=False, page=page: Window.open_page(page))
+            row.addWidget(link)
+        row.addStretch()
+        close = QPushButton("Close")
+        close.setObjectName("primary")
+        close.setDefault(True)
+        close.clicked.connect(lambda: self.close())
+        row.addWidget(close)
+        self.column.addLayout(row)
+
 
 ###############
 # Main window #
@@ -229,7 +301,6 @@ class Window(QMainWindow):
         self.closing = False
         self.signals = Signals()
         self.signals.scanned.connect(self.on_scanned)
-        self.signals.art.connect(self.on_art)
         self.signals.progress.connect(self.on_progress)
         self.signals.started.connect(self.on_started)
         self.signals.finished.connect(self.on_finished)
@@ -239,7 +310,7 @@ class Window(QMainWindow):
         self.cards: list[Path] = []  # connected SD cards with dumps
         self.looking = False  # for SD cards
         self.setWindowTitle("CleanRip Studio")
-        fix_size(self, 1060, 740)
+        smallest_size(self, 1060, 740)
         apply_theme(app, self.settings["theme"])
         self.build()
         app.styleHints().colorSchemeChanged.connect(
@@ -338,20 +409,14 @@ class Window(QMainWindow):
         header = self.table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setHighlightSections(False)
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.columns = Columns(self.table)
         self.table.itemSelectionChanged.connect(self.on_selected)
         self.table.itemChanged.connect(lambda: self.update_buttons())
         self.select_all = QCheckBox("Select All")
         self.select_all.clicked.connect(self.check_all)
 
         self.logo = LogoView(str(IMAGES / "logo.png"), LOGO_WIDTH)
-        self.cover, self.disc = ArtView(*COVER), ArtView(*DISC, disc=True)
-        self.art_request: tuple = ()
-        art = QHBoxLayout()
-        art.setContentsMargins(0, 0, 0, 0)
-        art.addWidget(self.cover)
-        art.addWidget(self.disc)
+        self.art = GameArt(COVER, DISC)
         self.title, self.details = Text(style="title"), Text(style="muted")
         self.notes = Text()
         self.steps = Steps()
@@ -379,9 +444,6 @@ class Window(QMainWindow):
         links.addStretch()
         side = QVBoxLayout()
         side.setSpacing(10)
-        self.art = QWidget()
-        self.art.setLayout(art)
-        self.art.setFixedHeight(COVER[1])
         side.addWidget(self.logo)
         side.addWidget(self.art)
         for widget in (self.title, self.details, self.steps):
@@ -493,12 +555,13 @@ class Window(QMainWindow):
         self.table.clearSelection()
         self.table.setRowCount(len(dumps))
         for row, dump in enumerate(dumps):
-            values = (breakable(dump.title), dump.header.game_id, dump.header.region,
+            values = (dump.title, dump.header.game_id, dump.header.region,
                       gigabytes(dump.size), "")
             for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(value))
+                self.table.setItem(row, column, cell(value))
             self.update_status(row)
         self.table.blockSignals(False)
+        self.columns.fit()
         self.table.selectRow(0)
         self.show_dump()
 
@@ -543,7 +606,9 @@ class Window(QMainWindow):
             text, state = ("Error", "bad") if dump.problems()[0] else ("Ready", "todo")
         item = self.table.item(row, 4)
         item.setText(text)
+        item.setToolTip(text)
         item.setForeground(QColor(STATES[state][0]))
+        self.columns.fit()
         game = self.table.item(row, 0)
         if len(self.dumps) > 1 and self.can_start(dump):
             if game.data(Qt.ItemDataRole.CheckStateRole) is None:
@@ -578,7 +643,7 @@ class Window(QMainWindow):
         self.details.setText(f"{header.game_id}  ·  {header.system_name}  ·  {header.region}\n"
                              + ", ".join(files))
         self.show_steps(dump)
-        self.show_art(dump)
+        self.art.show_game(header, self.settings["online"])
 
     def show_steps(self, dump: Dump) -> None:
         errors, warnings = dump.problems()
@@ -645,25 +710,6 @@ class Window(QMainWindow):
         self.redump_button.setVisible(done)
         self.folder_button.setVisible(done)
         self.export_button.setVisible(done and result.iso.is_file())
-
-    def show_art(self, dump: Dump) -> None:
-        online, header = self.settings["online"], dump.header
-        request = (header.game_id, header.system, online)
-        if request == self.art_request and "missing" not in (self.cover.state, self.disc.state):
-            return  # already shown or on its way
-        self.art_request = request
-        self.cover.load()
-        self.disc.load()
-
-        def work() -> None:
-            for slot, kinds in (("cover", COVER_KINDS), ("disc", DISC_KINDS)):
-                self.signals.art.emit(request, slot, find_art(header, kinds, online))
-        threading.Thread(target=work, daemon=True).start()
-
-    def on_art(self, request: tuple, slot: str, data: bytes) -> None:
-        if request != self.art_request:
-            return
-        (self.cover if slot == "cover" else self.disc).show_data(data, request[1])
 
     ###########
     # Merging #
@@ -914,6 +960,8 @@ class Window(QMainWindow):
         if dialog.folder != self.settings["library"]:
             self.settings["library"] = dialog.folder
             self.save_settings()
+        self.art.forget()  # the library may have downloaded pictures
+        self.show_dump()
         if dialog.export_result:
             ExportDialog(self, dialog.export_result, self.settings["online"]).exec()
 
@@ -948,21 +996,15 @@ class Window(QMainWindow):
             self.settings["online"] = dialog.online.isChecked()
             self.save_settings()
             apply_theme(self.app, self.settings["theme"])
-            self.show_dump()
+        self.art.forget()  # the pictures may be deleted
+        self.show_dump()
 
     @staticmethod
     def open_page(address: str) -> None:
         QDesktopServices.openUrl(QUrl(address))
 
     def open_about(self) -> None:
-        box = QMessageBox(QMessageBox.Icon.NoIcon, "About CleanRip Studio",
-                          f"<h3>CleanRip Studio {__version__}</h3>"
-                          "<p>From the disc to a verified collection.</p>"
-                          "<p>An unofficial companion to CleanRip by emu_kidid.<br>"
-                          "Free software under the GNU GPL, version 3 or later.</p>"
-                          f'<p><a href="{HOME_PAGE}">Project page</a></p>', parent=self)
-        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
-        box.exec()
+        AboutDialog(self).exec()
 
     def open_redump(self) -> None:
         result = self.results.get(self.key(self.current()))

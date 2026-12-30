@@ -2,11 +2,15 @@
 
 import functools
 import math
+import threading
 
-from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
+
+from .dump import DiscHeader
+from .online import COVER_KINDS, DISC_KINDS, find_art
 
 #####################
 # Colors and timing #
@@ -192,11 +196,13 @@ def case_picture(cover: QImage, black: bool) -> QPixmap:
 
 ####################################################################
 # Covers and discs                                                 #
-# One widget for both, with three states: loading, ready, missing. #
+# One widget for both, which can offer to download its picture.    #
 ####################################################################
 
 class ArtView(QWidget):
-    """Shows one picture. States: "loading", "ready" or "missing"."""
+    """Shows one picture. States: "offer", "loading", "ready" or "missing"."""
+
+    clicked = Signal()  # only in the state "offer"
 
     def __init__(self, width: int, height: int, disc: bool = False):
         super().__init__()
@@ -213,12 +219,20 @@ class ArtView(QWidget):
     def _set(self, state: str) -> None:
         self.state = state
         self.clock.restart()
-        self.setAccessibleName({"loading": "Loading picture", "ready": "Picture",
+        offer = state == "offer"
+        name = "Download the disc" if self.disc else "Download the cover"
+        self.setAccessibleName({"offer": name, "loading": "Loading picture", "ready": "Picture",
                                 "missing": "No picture"}[state])
-        if state == "missing":
-            self.timer.stop()
+        self.setToolTip(f"{name} from GameTDB" if offer else "")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if offer else Qt.FocusPolicy.NoFocus)
+        if offer:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
+            self.unsetCursor()
+        if state in ("loading", "ready"):
             self.timer.start()
+        else:
+            self.timer.stop()
         self.update()
 
     def load(self) -> None:
@@ -244,6 +258,27 @@ class ArtView(QWidget):
 
     def show_missing(self) -> None:
         self._set("missing")
+
+    def show_offer(self) -> None:
+        self._set("offer")
+
+    def mouseReleaseEvent(self, event) -> None:
+        if (self.state == "offer" and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            self.clicked.emit()
+
+    def keyPressEvent(self, event) -> None:
+        if self.state == "offer" and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return,
+                                                     Qt.Key.Key_Enter):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def enterEvent(self, _event) -> None:
+        self.update()
+
+    def leaveEvent(self, _event) -> None:
+        self.update()
 
     def tick(self) -> None:
         if self.state == "ready" and self.clock.elapsed() > FADE:
@@ -275,11 +310,38 @@ class ArtView(QWidget):
         p.drawPath(shape)
         if self.state == "loading":
             self._draw_loading(p, area, shape, text)
+        elif self.state == "offer":
+            self._draw_offer(p, area)
         else:
             p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
             below = area.adjusted(0, area.height() * 0.45, 0, 0) if self.disc else area
             p.drawText(below, Qt.AlignmentFlag.AlignCenter,
                        "No disc art" if self.disc else "No cover found")
+
+    def _draw_offer(self, p: QPainter, area: QRectF) -> None:
+        """An arrow to a tray, in a circle that lights up under the mouse."""
+        active = self.underMouse() or self.hasFocus()
+        center = area.center() if self.disc else area.center() - QPointF(0, 12)
+        radius = area.width() * 0.17
+        p.setPen(QPen(ACCENT, 1.5))
+        p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16))
+        p.drawEllipse(center, radius, radius)
+        pen = QPen(QColor("white") if active else ACCENT, radius * 0.13)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+        def line(*points: tuple[float, float]) -> None:
+            p.drawPolyline([center + QPointF(x, y) * radius for x, y in points])
+        line((0, -0.5), (0, 0.2))
+        line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
+        line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
+        p.setPen(self.palette().color(QPalette.ColorRole.WindowText if active
+                                      else QPalette.ColorRole.PlaceholderText))
+        top = center.y() + radius + (4 if self.disc else 12)
+        p.drawText(QRectF(area.left(), top, area.width(), 20), Qt.AlignmentFlag.AlignCenter,
+                   "Get disc" if self.disc else "Get cover")
 
     def _draw_loading(self, p: QPainter, area: QRectF, shape: QPainterPath,
                       text: QColor) -> None:
@@ -349,3 +411,52 @@ class ArtView(QWidget):
         p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
         p.drawText(area.adjusted(0, area.height() / 2 + 14, 0, 0),
                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "Loading cover")
+
+
+class GameArt(QWidget):
+    """The cover and the disc of a game. Only what the user asks for is downloaded."""
+
+    found = Signal(tuple, str, bytes)  # request, "cover" or "disc", b"" if none
+
+    def __init__(self, cover: tuple[int, int], disc: tuple[int, int]):
+        super().__init__()
+        self.header = DiscHeader()
+        self.request: tuple = ()
+        self.cover, self.disc = ArtView(*cover), ArtView(*disc, disc=True)
+        self.slots = {"cover": (self.cover, COVER_KINDS), "disc": (self.disc, DISC_KINDS)}
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        for slot, (view, _) in self.slots.items():
+            row.addWidget(view)
+            view.clicked.connect(lambda slot=slot: self.download(slot))
+        self.setFixedHeight(cover[1])
+        self.found.connect(self.on_found)
+
+    def show_game(self, header: DiscHeader, online: bool) -> None:
+        """Show the saved pictures. The others can be downloaded, if the internet is allowed."""
+        request = (header.game_id, header.system, online)
+        if request == self.request:
+            return
+        self.header, self.request = header, request
+        for view, kinds in self.slots.values():
+            if data := find_art(header, kinds, False):
+                view.show_data(data, header.system)
+            elif online:
+                view.show_offer()
+            else:
+                view.show_missing()
+
+    def forget(self) -> None:
+        """Look for the saved pictures again the next time."""
+        self.request = ()
+
+    def download(self, slot: str) -> None:
+        view, kinds = self.slots[slot]
+        view.load()
+        header, request = self.header, self.request
+        threading.Thread(target=lambda: self.found.emit(request, slot, find_art(header, kinds)),
+                         daemon=True).start()
+
+    def on_found(self, request: tuple, slot: str, data: bytes) -> None:
+        if request == self.request:
+            self.slots[slot][0].show_data(data, request[1])

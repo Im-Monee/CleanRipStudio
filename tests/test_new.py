@@ -253,7 +253,6 @@ def test_the_version_numbers_compare_as_numbers(monkeypatch):
 def window(tmp_path, monkeypatch):
     gui = pytest.importorskip("cleanripstudio.gui")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setattr(gui.Window, "show_art", lambda *a: None)
     config.save({**config.DEFAULTS, "online": False})
     app = gui.QApplication.instance() or gui.QApplication([])
     window = gui.Window(app)

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -9,7 +11,6 @@ from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setattr(gui.Window, "show_art", lambda *a: None)
     return gui.QApplication.instance() or gui.QApplication([])
 
 
@@ -89,7 +90,7 @@ def windows(app, tmp_path, sizes, monkeypatch):
              gui.ExportDialog(main, checked, False),
              gui.RegionDialog(main, "", False, checked),
              gui.LibraryDialog(main, str(folder), False),
-             gui.DiagnoseDialog(main, main.dumps[0], False)]
+             gui.AboutDialog(main), gui.DiagnoseDialog(main, main.dumps[0], False)]
     found[-1].show_text("2 Damaged Places, 2 KB in Total", f"{LONG}.part0.iso, at 1,000.0 MB: 32 KB damaged\n" * 11)
     found[4].show_message(f"Cannot write to {folder}: access denied.")
     for window in found:
@@ -100,9 +101,10 @@ def windows(app, tmp_path, sizes, monkeypatch):
         window.close()
 
 
-def test_every_text_fits_and_no_window_can_be_resized(app, windows):
+def test_every_text_fits_and_only_the_main_window_can_be_resized(app, windows):
+    assert windows[0].size() == windows[0].minimumSize() != windows[0].maximumSize()
     for window in windows:
-        assert fixed(window), window.windowTitle()
+        assert window is windows[0] or fixed(window), window.windowTitle()
         assert clipped(window) == [], window.windowTitle()
 
 
@@ -162,10 +164,69 @@ def test_the_case_is_drawn_from_the_whole_cover(app, system, spine, plastic):
 
 
 def test_covers_and_missing_pictures(app):
-    view = gui.ArtView(*gui.COVER)
+    view = gui.GameArt(gui.COVER, gui.DISC).cover
     view.show_data(paper("lime", "white", "blue"), "wii")
     assert view.state == "ready"
     size = view.pixmap.deviceIndependentSize()
     assert size.width() <= gui.COVER[0] and size.height() == gui.COVER[1]
     view.show_data(b"", "wii")
     assert view.state == "missing"
+
+
+def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
+    from cleanripstudio import online
+
+    make(tmp_path / "d")
+    header = dump.scan(tmp_path / "d")[0].header
+    asked = []
+
+    def get(url, *_):
+        asked.append(url)
+        return paper("lime", "white", "blue")
+    monkeypatch.setattr(online, "_get", get)
+    art = gui.GameArt(gui.COVER, gui.DISC)
+    art.show_game(header, True)
+    settle(app)
+    assert (art.cover.state, art.disc.state, asked) == ("offer", "offer", [])
+    art.cover.clicked.emit()
+    end = time.time() + 10
+    while art.cover.state != "ready":
+        assert time.time() < end
+        app.processEvents()
+    assert art.disc.state == "offer" and len(asked) == 1 and "coverfullHQ" in asked[0]
+    other = gui.GameArt(gui.COVER, gui.DISC)
+    other.show_game(header, False)  # offline: what was saved, and nothing to click
+    assert (other.cover.state, other.disc.state) == ("ready", "missing")
+    settings = gui.SettingsDialog(gui.Window(app), dict(config.DEFAULTS))
+    assert "1 picture " in settings.pictures_note.text()
+    settings.pictures_button.click()
+    assert online.saved_art() == [] and not settings.pictures_button.isEnabled()
+
+
+# Columns
+
+
+def test_columns_fill_the_list_and_keep_a_smallest_width(app, windows):
+    main = windows[0]
+    columns, header = main.columns, main.table.horizontalHeader()
+
+    def check():
+        assert sum(columns.widths()) == main.table.viewport().width()
+        small = [columns.smallest(n) for n in range(header.count())]
+        assert all(w >= s for w, s in zip(columns.widths(), small)), (columns.widths(), small)
+    check()
+    for column in range(header.count()):
+        for width in (5, 3000, 90):
+            header.resizeSection(column, width)
+            check()
+    before = columns.widths()
+    small = main.size()
+    main.resize(1700, 1000)
+    settle(app)
+    check()
+    assert columns.widths()[1:] == before[1:] and columns.widths()[0] > before[0]
+    assert clipped(main) == []
+    main.resize(100, 100)
+    settle(app)
+    check()
+    assert main.size() == small

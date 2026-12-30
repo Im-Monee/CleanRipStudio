@@ -55,6 +55,6 @@ Each file is divided by blocks like this one:
 In the window, commands and titles are in Title Case. Results and messages are normal sentences.
 Commands that open a window end with `…`.
 
-Every window is a `widgets.Dialog`: it has a title, a description, and a fixed size that follows
+Every window but the main one is a `widgets.Dialog`: it has a title, a description, and a fixed size that follows
 its text. Use `widgets.Text` for texts and `widgets.PathField` for paths. A test checks with long
 names that nothing is cut.
