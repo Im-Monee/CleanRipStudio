@@ -648,7 +648,7 @@ class Window(QMainWindow):
 
     def show_art(self, dump: Dump) -> None:
         online, header = self.settings["online"], dump.header
-        request = (header.game_id, online)
+        request = (header.game_id, header.system, online)
         if request == self.art_request and "missing" not in (self.cover.state, self.disc.state):
             return  # already shown or on its way
         self.art_request = request
@@ -663,7 +663,7 @@ class Window(QMainWindow):
     def on_art(self, request: tuple, slot: str, data: bytes) -> None:
         if request != self.art_request:
             return
-        (self.cover if slot == "cover" else self.disc).show_data(data)
+        (self.cover if slot == "cover" else self.disc).show_data(data, request[1])
 
     ###########
     # Merging #

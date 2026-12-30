@@ -124,24 +124,48 @@ def test_long_paths_are_shortened_but_kept(app):
 # Covers
 
 
-def test_only_the_front_of_a_whole_cover_is_shown(app):
+def paper(back, spine, front):
+    """A whole cover with one color for each side, as a PNG."""
     from PySide6.QtCore import QBuffer
     from PySide6.QtGui import QColor, QImage, QPainter
 
-    paper = QImage(1024, 680, QImage.Format.Format_RGB32)
-    paper.fill(QColor("red"))  # the back and the spine
-    painter = QPainter(paper)
-    painter.fillRect(538, 0, 486, 680, QColor("blue"))
+    image = QImage(1024, 680, QImage.Format.Format_RGB32)
+    image.fill(QColor(back))
+    painter = QPainter(image)
+    painter.fillRect(486, 0, 52, 680, QColor(spine))
+    painter.fillRect(538, 0, 486, 680, QColor(front))
     painter.end()
     buffer = QBuffer()
     buffer.open(QBuffer.OpenModeFlag.WriteOnly)
-    paper.save(buffer, "PNG")
+    image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+@pytest.mark.parametrize("system, spine, plastic", [
+    ("wii", "white", 245), ("wii", "blue", 245), ("wii", "#c62206", 195), ("wii", "black", 18),
+    ("gc", "white", 18)])
+def test_the_case_is_drawn_from_the_whole_cover(app, system, spine, plastic):
+    from PySide6.QtGui import QColor, QImage
+
+    from cleanripstudio import art
+
+    image = art.case_picture(QImage.fromData(paper("lime", spine, "blue")),
+                             system == "gc").toImage()
+
+    def color(x, y):  # in the pixels of the measured case
+        return image.pixelColor(int(x * art.CASE_SCALE), int(y * art.CASE_SCALE))
+    for x, y in ((18, 9), (161, 18), (161, 215), (18, 229)):
+        assert color(x, y) == QColor("blue")
+    assert abs(color(165, 120).red() - plastic) <= 2
+    assert abs(color(12.5, 120).red() - QColor(spine).red() * 0.914) <= 3
+    assert color(2, 2).alpha() < 10 < color(90, 238).alpha() < 130  # only the shadow
+
+
+def test_covers_and_missing_pictures(app):
     view = gui.ArtView(*gui.COVER)
-    view.show_data(bytes(buffer.data()))
-    shown = view.pixmap.toImage()
+    view.show_data(paper("lime", "white", "blue"), "wii")
     assert view.state == "ready"
-    assert view.pixmap.deviceIndependentSize().toTuple() == gui.COVER
-    for x in (2, shown.width() - 3):
-        assert shown.pixelColor(x, shown.height() // 2) == QColor("blue")
-    view.show_data(b"")
+    size = view.pixmap.deviceIndependentSize()
+    assert size.width() <= gui.COVER[0] and size.height() == gui.COVER[1]
+    view.show_data(b"", "wii")
     assert view.state == "missing"

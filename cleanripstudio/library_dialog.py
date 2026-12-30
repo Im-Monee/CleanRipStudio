@@ -175,7 +175,7 @@ class LibraryDialog(JobDialog):
     def on_art(self, game_id: str, data: bytes) -> None:
         game = self.current()
         if game and game.header.game_id == game_id:
-            self.cover.show_data(data)
+            self.cover.show_data(data, game.header.system)
 
     def show_details(self) -> None:
         game = self.current()

@@ -1,10 +1,11 @@
-"""The logo, and the cover and disc pictures with an animation while they load."""
+"""The logo, the covers in 3D, and the pictures with an animation while they load."""
 
+import functools
 import math
 
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QColor, QConicalGradient, QLinearGradient, QPainter, QPainterPath,
-                           QPalette, QPen, QPixmap)
+from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
 from PySide6.QtWidgets import QLabel, QWidget
 
 #####################
@@ -54,6 +55,141 @@ class LogoView(QLabel):
                                   self.scaled)
 
 
+###########################################################################
+# The case in 3D                                                          #
+# Measured on the 3D covers of GameTDB, in their pixels (176 x 248).      #
+# Those have "USB Loader" on the spine, so this draws the same case with  #
+# the spine and the front of the real cover.                              #
+###########################################################################
+
+CASE = (176, 248)
+CASE_SCALE = 3  # about the size of the large scans
+SPINE_WIDTH, FRONT_WIDTH = 52 / 680, 486 / 680  # on the scan, for a height of 1
+
+
+def _corners(*points: tuple[float, float]) -> QPolygonF:
+    return QPolygonF([QPointF(x, y) for x, y in points])
+
+
+OUTLINE = _corners((9, 8.9), (15.8, 3.9), (166, 13.38), (166, 220.78), (16.2, 235.12), (9, 228.55))
+FRONT = _corners((16.55, 6.66), (162.75, 16.5), (162.7, 217.4), (16.5, 232))
+SPINE = _corners((9, 11), (16.55, 6.66), (16.5, 232), (9, 227.4))
+INNER = _corners((9.7, 9.23), (16.03, 4.62), (165.3, 14.04), (165.3, 220.14), (16.4, 234.39),
+                 (9.7, 228.24))  # for a pen of 1.4
+SPINE_SHADE = _corners((10, 10.43), (16.55, 6.66), (16.5, 232), (10, 228))
+EDGE = _corners((9, 10.6), (16.5, 6.2), (163.3, 16), (163.3, 217.9), (16.5, 232.5), (9, 227.8))
+SHADOW_OPACITY, SHADOW_DOWN = 0.557, 5.3
+# Mixing the shadow with itself, moved by each of these pixels, blurs it by 4.45 case pixels.
+SHADOW_STEPS = 16, -14, 10, -8, -8, 4, 2, -3
+# The plastic, the line around the paper, and the plastic of the spine.
+WHITE = QColor(245, 245, 245), QColor(222, 222, 222), QColor(233, 233, 233)
+BLACK = QColor(18, 18, 18), QColor(0, 0, 0), QColor(4, 4, 4)
+RED = QColor(195, 28, 28), QColor(148, 26, 26), QColor(177, 28, 28)
+
+
+def _canvas() -> QImage:
+    image = QImage(CASE[0] * CASE_SCALE, CASE[1] * CASE_SCALE,
+                   QImage.Format.Format_RGBA64_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    return image
+
+
+def _case_painter(image: QImage) -> QPainter:
+    p = QPainter(image)
+    p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+    p.scale(CASE_SCALE, CASE_SCALE)
+    p.setPen(Qt.PenStyle.NoPen)
+    return p
+
+
+@functools.cache
+def _shadow() -> QImage:
+    """The soft shadow, the same for every case."""
+    image = _canvas()
+    p = _case_painter(image)
+    p.setBrush(QColor("black"))
+    p.drawPolygon(OUTLINE.translated(0, SHADOW_DOWN))
+    p.end()
+    for step in SHADOW_STEPS:
+        for x, y in ((step, 0), (0, step)):
+            sharp, image = image, image.copy()
+            p = QPainter(image)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            p.setOpacity(0.5)
+            p.drawImage(x, y, sharp)
+            p.end()
+    return image
+
+
+def _plastic(spine: QImage, black: bool) -> tuple[QColor, QColor, QColor]:
+    """Most Wii cases are white. The spine shows the few that are red or black."""
+    if black:
+        return BLACK
+    if not spine.isNull():
+        small = spine.scaled(8, 64, Qt.AspectRatioMode.IgnoreAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+        colors = [small.pixelColor(x, y) for x in range(8) for y in range(64)]
+        red, green, blue = (sorted(channel)[len(colors) // 2] for channel in
+                            zip(*((c.red(), c.green(), c.blue()) for c in colors)))
+        if max(red, green, blue) < 60:
+            return BLACK
+        if red > 150 and max(green, blue) < 90:
+            return RED
+    return WHITE
+
+
+def _put(p: QPainter, picture: QImage, place: QPolygonF) -> None:
+    """Draw a flat picture in perspective."""
+    box = place.boundingRect().size() * CASE_SCALE
+    # Made smaller first: the perspective alone would skip pixels.
+    picture = picture.scaled(math.ceil(box.width()), math.ceil(box.height()),
+                             Qt.AspectRatioMode.IgnoreAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    p.save()
+    width, height = picture.width(), picture.height()
+    flat = _corners((0, 0), (width, 0), (width, height), (0, height))
+    p.setTransform(QTransform.quadToQuad(flat, place), True)
+    p.drawImage(0, 0, picture)
+    p.restore()
+
+
+def case_picture(cover: QImage, black: bool) -> QPixmap:
+    """Draw the case from the whole paper (back, spine and front) or from a front alone."""
+    front, spine = cover, QImage()
+    if cover.width() > cover.height():
+        width, height = cover.width(), cover.height()
+        left = width - round(FRONT_WIDTH * height)
+        thick = round(SPINE_WIDTH * height)
+        front = cover.copy(left, 0, width - left, height)
+        spine = cover.copy(left - thick, 0, thick, height)
+    plastic, line, side = _plastic(spine, black)
+    image = _canvas()
+    p = _case_painter(image)
+    p.save()
+    p.resetTransform()
+    p.setOpacity(SHADOW_OPACITY)
+    p.drawImage(0, 0, _shadow())
+    p.restore()
+    # The soft corners on the right.
+    p.setPen(QPen(plastic, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(plastic)
+    p.drawPolygon(INNER)
+    p.setBrush(side)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawPolygon(SPINE)
+    if not spine.isNull():
+        _put(p, spine, SPINE)
+        p.setBrush(QColor(0, 0, 0, 22))  # the side is a little darker
+        p.drawPolygon(SPINE_SHADE)
+    _put(p, front, FRONT)
+    p.setPen(QPen(line, 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPolyline(EDGE)
+    p.end()
+    return QPixmap.fromImage(image)
+
+
 ####################################################################
 # Covers and discs                                                 #
 # One widget for both, with three states: loading, ready, missing. #
@@ -96,17 +232,15 @@ class ArtView(QWidget):
         self.pixmap.setDevicePixelRatio(ratio)
         self._set("ready")
 
-    def show_data(self, data: bytes) -> None:
-        """Show a downloaded picture, or that there is none."""
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(data):
+    def show_data(self, data: bytes, system: str) -> None:
+        """Show a downloaded picture, a cover as a case in 3D, or that there is none."""
+        image = QImage.fromData(data)
+        if image.isNull():
             self.show_missing()
-            return
-        if not self.disc and pixmap.width() > pixmap.height():
-            # The whole paper of the case: the front is the right side.
-            front = round(pixmap.height() * self.width() / self.height())
-            pixmap = pixmap.copy(pixmap.width() - front, 0, front, pixmap.height())
-        self.show_picture(pixmap)
+        elif self.disc:
+            self.show_picture(QPixmap.fromImage(image))
+        else:
+            self.show_picture(case_picture(image, system == "gc"))
 
     def show_missing(self) -> None:
         self._set("missing")
