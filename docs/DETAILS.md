@@ -5,7 +5,7 @@
 *File > Import SD Card*. The button turns blue when a connected card has finished dumps. You choose the folder for your
 games and the format once: the program remembers them.
 
-* Every game is merged, verified, looked up in Redump and, if you want, exported.
+* Every game is merged, verified, looked up in Redump, and, if you want, exported.
 * Games that are already in the folder are skipped.
 * Nothing is exported if neither dumpinfo nor Redump confirms the ISO.
 * Without *Keep the ISO too*, the ISO is deleted after the copy was read back and is right. The
@@ -17,20 +17,20 @@ games and the format once: the program remembers them.
 If a Wii dump does not match dumpinfo, or an ISO is not in Redump, *Find the Damage* shows which
 places are wrong and in which `.part` file.
 
-* A Wii disc has checksums for each KB of its partitions. On the disc used for the tests that is
+* A Wii disc has checksums for each KB of its partitions. On the disc used for the tests, that is
   98.5% of the data. The rest is headers and unused space: damage there cannot be located.
 * The place is exact to 1 KB, or to 32 KB if the checksums themselves are damaged.
-* It needs as much free space as the ISO for a while, because the data has to be decrypted first.
+* It needs as much free space as the ISO for a while because the data has to be decrypted first.
 * GameCube discs have no such checksums.
-* It finds the damage, it cannot repair it.
+* It finds the damage, but it cannot repair it.
 
 ## Library
 
-*Tools > Library*. Lists the games of a folder and those inside it. *Check with Redump* works on the games you select.
-The result is remembered, also if you rename or move the file.
+*Tools > Library*. Lists the games of a folder and those inside it. *Check with Redump* works on the games you check.
+The result is remembered, even if you rename or move the file.
 
 Many programs leave unused data out of WBFS files. Such a file is not in Redump, but the game can
-be fine.
+still be fine.
 
 ## Merge and verify
 
@@ -39,10 +39,10 @@ be fine.
 3. Reads the ISO back and compares it with every checksum in `-dumpinfo.txt` (CRC32, MD5, SHA-1).
    If one differs, the ISO is deleted and Redump is not checked.
 4. Looks the ISO up in the Redump list from redump.info. Offline, it uses the last downloaded
-   list, or the `wii.dat` / `gc.dat` that CleanRip keeps on the SD card.
+   list or the `wii.dat` / `gc.dat` that CleanRip keeps on the SD card.
 
 If the ISO matches both dumpinfo and Redump, the program offers to delete the parts. You can save
-your answer, and reset it in Settings.
+your answer and reset it in Settings.
 
 The `.bca` file is not part of the ISO. Keep it if you want to submit the dump to Redump.
 
@@ -50,7 +50,7 @@ The `.bca` file is not part of the ISO. Keep it if you want to submit the dump t
 
 With more than one game in the list, each has a check box. *Select All* takes the whole SD card.
 
-* Every question comes before the first game starts: another folder, or files to replace.
+* Every question comes before the first game starts: another folder or files to replace.
 * A game with an error does not stop the next ones. Cancel stops them all.
 * If two versions of one game would get the same file name, they get their full names.
 * The summary shows the result of each game. The question about the parts comes once, at the end.
@@ -58,7 +58,7 @@ With more than one game in the list, each has a check box. *Select All* takes th
 ## Check ISOs
 
 *File > Check ISOs*. Calculates the checksums of finished ISOs and looks them up in Redump. Nothing is written. An ISO
-that was modified, trimmed or converted to another region is not in Redump.
+that was modified, trimmed, or converted to another region is not in Redump.
 
 ## Export
 
@@ -79,16 +79,16 @@ A WBFS file over 4 GB does not fit on a FAT32 drive, and the program does not sp
 
 *Tools > Convert Region*. Writes a copy of a complete ISO with another region: Japan, USA, Europe, or Korea (Wii only).
 
-* Only the region lock changes. The language, game ID, video mode and content do not.
+* Only the region lock changes. The language, game ID, video mode, and content do not.
 * The copy is read back. With the old region put back in memory, its checksums must be those of
   the original, so nothing else changed. Those checksums are then looked up in Redump. The copy
-  itself is not in Redump, because no such disc was ever made.
+  itself is not in Redump because no such disc was ever made.
 * The copy is for emulators and loaders. On a real Wii, never accept a system update from a disc
   converted from another region: it can damage the console.
 
 ## Commands for scripts
 
-On Windows use `CleanRipStudio-cli.exe`, on Linux `./start-linux.sh`:
+On Windows, use `CleanRipStudio-cli.exe`; on Linux, `./start-linux.sh`:
 
     ./start-linux.sh import -o ~/Games --format rvz -y
     ./start-linux.sh diagnose /media/sd/cleanrip/dumps/GAME
@@ -99,16 +99,16 @@ On Windows use `CleanRipStudio-cli.exe`, on Linux `./start-linux.sh`:
     ./start-linux.sh export ~/ISOs/GAME.iso rvz -y
     ./start-linux.sh region ~/ISOs/GAME.iso usa -y
 
-`-y` answers yes to every question, also to the download of nodtool. `merge -y` never deletes the
-parts, unless you add `--delete-parts`. `--offline` uses no internet.
+`-y` answers yes to every question, including the download of nodtool. `merge -y` never deletes the
+parts unless you add `--delete-parts`. `--offline` uses no internet.
 
-`import` finds the SD card by itself, or takes its folder: `import /media/sd -o ~/Games`.
+`import` finds the SD card by itself or takes its folder: `import /media/sd -o ~/Games`.
 
-The exit code is 0 only if everything worked. For `diagnose` it means that no damage was found. For `check` it means that every ISO is in Redump.
+The exit code is 0 only if everything worked. For `diagnose`, it means that no damage was found. For `check`, it means that every ISO is in Redump.
 
 ## Internet
 
 Covers and disc pictures come from GameTDB. They are downloaded only when you click the arrow in
 their place, and only the game ID is sent. *File > Settings* can delete all of them. The Redump list comes from
-redump.info. At start the program asks GitHub for the number of the latest version. You can turn
+redump.info. At start, the program asks GitHub for the number of the latest version. You can turn
 all of this off with *Allow internet access* in *File > Settings*.

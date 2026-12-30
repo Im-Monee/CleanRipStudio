@@ -42,21 +42,21 @@ it shows where. It works on Windows and Linux, with a window or with a numbered 
 > changes them, and it deletes the parts only if you say so.
 
 > [!IMPORTANT]
-> This is an **unofficial** companion tool. It is not made or endorsed by emu_kidid, the author
-> of CleanRip. The code is written with AI assistance.
+> This is an **unofficial** companion tool. It was not made or endorsed by emu_kidid, the author
+> of CleanRip. The code was written with help from AI.
 
 ## Features
 
 | | |
 |---|---|
-| **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies and exports them |
-| **Find the damage** | shows which places of a bad Wii dump are damaged, and in which `.part` file |
-| **Library** | all your games with cover, format, size and Redump result: ISO, WBFS, RVZ, WIA and CISO |
+| **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies, and exports them |
+| **Find the damage** | shows which places of a bad Wii dump are damaged and in which `.part` file |
+| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO |
 | **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
 | **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
-| **Check ISOs** | looks up ISOs you already have in Redump, without changing them |
-| **Export** | writes a smaller copy: WBFS for USB loaders, or RVZ for Dolphin. The ISO stays as it is. |
-| **Convert region** | writes a copy with another region lock. The language and the game do not change. |
+| **Check ISOs** | looks up ISOs you already have in Redump without changing them |
+| **Export** | writes a smaller copy: WBFS for USB loaders or RVZ for Dolphin. The ISO stays as it is. |
+| **Convert region** | writes a copy with a different region lock. The language and the game do not change. |
 
 How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 
@@ -64,14 +64,14 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 
 | | |
 |---|---|
-| **Computer** | Windows 10 or newer, or Linux, with a 64-bit Intel, AMD or ARM processor. 32-bit computers get the numbered menu, without the window. |
+| **Computer** | Windows 10 or newer, or Linux, with a 64-bit Intel, AMD, or ARM processor. 32-bit computers get the numbered menu without the window. |
 | **Dumps** | the folder made by CleanRip, on the SD card or copied to the computer |
 | **Free space** | 1.4 GB for a GameCube game, 4.4 GB or 8 GB for a Wii game |
-| **Internet** | for the Redump list, the covers, nodtool and the notice of new versions. You can turn it off. |
+| **Internet** | for the Redump list, the covers, nodtool, and the notice of new versions. You can turn it off. |
 
 ## Install
 
-1. Download the file for your computer from [Releases](../../releases/latest). It does not need Python.
+1. Download the file for your computer from [Releases](../../releases/latest). You do not need Python.
 
    | Computer | Windows | Linux |
    |---|---|---|
@@ -79,33 +79,33 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
    | **ARM, 64-bit** | `windows-arm64.zip` | `linux-arm64.tar.gz` |
    | **Intel or AMD, 32-bit** (numbered menu only) | `windows-x86-cli.zip` | `linux-x86-cli.tar.gz` |
 
-2. Extract it to a folder of its own, and keep the files together.
+2. Extract it to a folder of its own and keep the files together.
 3. Start it.
    - **Windows:** open `CleanRipStudio.exe`. If SmartScreen stops it, choose *More info*, then *Run anyway*. For the numbered menu, open `CleanRipStudio-cli.exe`.
-   - **Linux:** run `./CleanRipStudio`, or `./CleanRipStudio-cli` for the numbered menu. They need glibc 2.35 or newer, such as Ubuntu 22.04 (on ARM 2.39, such as Ubuntu 24.04; on 32-bit 2.36, such as Debian 12). On an older or different system, use the source code: see [docs/BUILDING.md](docs/BUILDING.md).
+   - **Linux:** run `./CleanRipStudio`, or `./CleanRipStudio-cli` for the numbered menu. They need glibc 2.35 or newer, such as Ubuntu 22.04 (on ARM, 2.39, such as Ubuntu 24.04; on 32-bit, 2.36, such as Debian 12). On an older or different system, use the source code: see [docs/BUILDING.md](docs/BUILDING.md).
 4. Connect the SD card and choose *Import SD Card*. Pick a folder for your games and a format,
    then choose *Import*.
 
 To choose the games yourself, use *File > Open CleanRip Folder*, then *Merge and Verify*. The ISO then goes in the
 same folder as the parts. SD cards are often FAT32, which cannot hold files over 4 GB: in that
-case the program asks for another folder.
+case, the program asks for another folder.
 
 ## Update
 
-When a new version is out, the window shows a button that opens the download page. Extract the
+When a new version is available, the window shows a button that opens the download page. Extract the
 new version over the old one. Your settings are kept.
 
 ## Help
 
-Open an [issue](../../issues). Say which system you use, what you did and the message you saw.
+Open an [issue](../../issues). Say which system you use, what you did, and the message you saw.
 Never attach game files.
 
 ## Documentation
 
 Everything is in [docs/](docs/README.md):
 
-- [docs/DETAILS.md](docs/DETAILS.md): what each function does, and the commands for scripts.
-- [docs/BUILDING.md](docs/BUILDING.md): running from source, the tests and building the programs.
+- [docs/DETAILS.md](docs/DETAILS.md): what each function does and the commands for scripts.
+- [docs/BUILDING.md](docs/BUILDING.md): running from source, the tests, and building the programs.
 - [docs/CODE.md](docs/CODE.md): how the code is organized, for programmers.
 
 ## Credits and License
@@ -113,11 +113,11 @@ Everything is in [docs/](docs/README.md):
 CleanRip Studio is under the [GNU General Public License, version 3](LICENSE) or later.
 
 - The logo and the icon are modified from the CleanRip logo by
-  [emu_kidid](https://github.com/emukidid/cleanrip) (GPL version 2 or later).
+  [emu_kidid](https://github.com/emukidid/cleanrip) (GPL, version 2 or later).
 - The list of known discs comes from [Redump](https://redump.info), and the covers from
   [GameTDB](https://www.gametdb.com).
-- Exporting, finding the damage and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
-  It is not included: the program downloads it after asking you.
+- Exporting, finding the damage, and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
+  It is not included; the program downloads it after asking you.
 - The window uses Qt for Python and the Inter font. Every license is in
   [licenses/](licenses/README.txt).
 

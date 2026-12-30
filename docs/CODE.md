@@ -11,12 +11,12 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 |---|---|
 | `dump.py` | finds the dumps in a folder and reads what they say about themselves |
 | `merge.py` | joins the parts, verifies the ISO, deletes the parts |
-| `online.py` | Redump, covers and the number of the latest version |
+| `online.py` | Redump, covers, and the number of the latest version |
 | `batch.py` | several games in a row, and importing an SD card |
 | `diagnose.py` | finds where a Wii dump is damaged |
 | `export.py` | downloads and runs nodtool, writes WBFS and RVZ |
 | `region.py` | writes a copy with another region |
-| `library.py`, `records.py` | the games in a folder, and the results that were already checked |
+| `library.py`, `records.py` | the games in a folder and the results that were already checked |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |
 | `cli.py` | the numbered menu and the commands |
@@ -29,7 +29,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 1. `dump.scan` returns a `Dump` for each game.
 2. `batch.plan` or `batch.plan_import` makes a `Job` of each. All the questions come here.
 3. `batch.run_all` calls `merge.run` for each job, which returns a `Result` or raises an error.
-4. `export.export` takes a `Result`, because its checksums prove the copy.
+4. `export.export` takes a `Result` because its checksums prove the copy.
 
 ## Rules
 
