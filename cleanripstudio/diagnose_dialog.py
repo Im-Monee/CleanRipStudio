@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 
 from . import export
 from .diagnose import Diagnosis, describe, diagnose
-from .dump import Dump
+from .dump import Dump, gigabytes
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, OutputError, check_folder
 from .widgets import Text
@@ -19,7 +19,7 @@ class DiagnoseDialog(JobDialog):
         super().__init__(parent, "Find the Damage",
                          "Wii discs carry checksums for almost all of their data. This reads the "
                          "whole dump and shows which places fail, and in which file. It needs "
-                         f"{dump.size / 1e9:.1f} GB of free space for a while. Your files are "
+                         f"{gigabytes(dump.size)} of free space for a while. Your files are "
                          "only read.", "Start")
         self.dump, self.online = dump, online
         self.title, self.text = Text(dump.title, "title"), Text()

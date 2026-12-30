@@ -66,7 +66,7 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 |---|---|
 | **Computer** | Windows 10 or newer, or Linux, with a 64-bit Intel, AMD or ARM processor. 32-bit computers get the numbered menu, without the window. |
 | **Dumps** | the folder made by CleanRip, on the SD card or copied to the computer |
-| **Free space** | 1.5 GB for a GameCube game, 4.7 GB or 8.5 GB for a Wii game |
+| **Free space** | 1.4 GB for a GameCube game, 4.4 GB or 8 GB for a Wii game |
 | **Internet** | for the Redump list, the covers, nodtool and the notice of new versions. You can turn it off. |
 
 ## Install

@@ -10,7 +10,7 @@ from threading import Event
 
 from . import __version__, card, config, diagnose, export, library, region
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
-from .dump import Dump, DumpError, from_iso, from_parts, plural, scan, scan_isos
+from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, plural, scan, scan_isos
 from .merge import (Cancelled, HashMismatch, OutputError, Result, check_folder,
                     deletable_parts, delete_parts, is_in_place, run)
 from .online import RELEASE_PAGE, newer_version
@@ -94,7 +94,7 @@ def show(dump: Dump) -> list[str]:
     header = dump.header
     print(f"\n{dump.title}")
     print(f"  Disc:     {header.game_id or '?'}  {header.system_name}  {header.region}")
-    print(f"  Size:     {dump.size / 1e9:.2f} GB in {plural(len(dump.parts), 'file')}")
+    print(f"  Size:     {gigabytes(dump.size)} in {plural(len(dump.parts), 'file')}")
     for part in dump.parts:
         print(f"            {part.name}")
     if dump.info:
@@ -161,7 +161,7 @@ def offer_to_delete(jobs: list[Job], settings: dict, assume_yes: bool, delete: b
             for part in dump.parts:
                 print(f"  {part.name}")
         size = sum(dump.size for dump, _ in ready)
-        print(f"This frees {size / 1e9:.1f} GB. They cannot be recovered.")
+        print(f"This frees {gigabytes(size)}. They cannot be recovered.")
         try:
             choice = "delete" if ask_yes_no("Delete the parts?") else "keep"
             if ask_yes_no("Remember this choice?"):
@@ -338,7 +338,7 @@ def import_card(source: Path, folder: Path, kind: str, keep_iso: bool, settings:
     print(f"\n{source} -> {folder}")
     for job in jobs:
         print(f"  {job.dump.title} [{job.dump.header.game_id}] - "
-              + (str(job.outcome) if job.outcome else f"{job.dump.size / 1e9:.2f} GB"))
+              + (str(job.outcome) if job.outcome else gigabytes(job.dump.size)))
     waiting = [job for job in jobs if job.outcome is None]
     if waiting:
         if not assume_yes and not ask_yes_no(f"Import {len(waiting)} of {len(jobs)} games?"):
@@ -406,7 +406,7 @@ def show_library(folder: Path, settings: dict, check: bool = False,
     for game in games:
         text, state = game.status
         print(f"  [{MARKS[state]}] {game.title} [{game.header.game_id}]  {game.kind}  "
-              f"{game.size / 1e9:.2f} GB  {text}")
+              f"{gigabytes(game.size)}  {text}")
     print(library.summary(games))
     return not check or all(game.status[1] == "ok" for game in games)
 
@@ -476,8 +476,8 @@ def export_iso(source: Path, settings: dict, kind: str = "", output: str | None 
         print("\nCancelled. The unfinished copy was deleted.")
         return False
     print(f"\n\nSaved: {done.path}")
-    print(f"[OK] The copy holds the same game: {done.size / 1e9:.2f} GB instead of "
-          f"{done.iso_size / 1e9:.2f} GB.")
+    print(f"[OK] The copy holds the same game: {gigabytes(done.size)} instead of "
+          f"{gigabytes(done.iso_size)}.")
     return True
 
 
@@ -563,7 +563,7 @@ def choose_dump(settings: dict) -> None:
     settings["last_folder"] = str(folder)
     print()
     for number, dump in enumerate(dumps, 1):
-        print(f"{number}. {dump.title} [{dump.header.game_id}] - {dump.size / 1e9:.2f} GB")
+        print(f"{number}. {dump.title} [{dump.header.game_id}] - {gigabytes(dump.size)}")
     print("0. Back")
     if numbers := ask_numbers(len(dumps)):
         process([dumps[n - 1] for n in numbers], settings)

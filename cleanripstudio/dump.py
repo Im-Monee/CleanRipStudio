@@ -189,6 +189,11 @@ def plural(count: int, word: str) -> str:
     return f"{count} {word}" if count == 1 else f"{count} {word}s"
 
 
+def gigabytes(size: int) -> str:
+    """'4.37 GB', the same number that Windows shows: 1024-based and cut, not rounded."""
+    return f"{size * 100 // 1024**3 / 100:.2f} GB"
+
+
 def part_number(path: Path) -> int | None:
     match = _PART.match(path.name)
     return int(match["num"]) if match else None

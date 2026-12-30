@@ -9,7 +9,7 @@ from threading import Event
 from typing import Callable
 
 from . import export, library
-from .dump import Dump, DumpError, plural, safe_name
+from .dump import Dump, DumpError, gigabytes, plural, safe_name
 from .merge import (Cancelled, OutputError, Progress, Result, check_output, is_in_place,
                     file_stamp, output_path, run)
 from .records import Record, remember
@@ -215,7 +215,7 @@ def copy_status(job: Job) -> tuple[str, str]:
     if not job.kind or not isinstance(job.outcome, Result):
         return "", ""
     if isinstance(job.copy, export.Export):
-        return f"{job.kind.upper()} saved, {job.copy.size / 1e9:.2f} GB", "ok"
+        return f"{job.kind.upper()} saved, {gigabytes(job.copy.size)}", "ok"
     if job.copy is None or isinstance(job.copy, Cancelled):
         return f"{job.kind.upper()} cancelled", "todo"
     return f"No {job.kind.upper()}: {job.copy}", "bad"

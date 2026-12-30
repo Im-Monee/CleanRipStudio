@@ -8,7 +8,8 @@ from pathlib import Path
 from threading import Event
 
 from . import export, records
-from .dump import DiscHeader, DumpError, _folders, _is_id_name, part_number, plural, read_header
+from .dump import (DiscHeader, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
+                   read_header)
 from .merge import Progress, file_stamp, hash_file
 from .online import check_redump
 
@@ -140,5 +141,5 @@ def check(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
 
 def summary(games: list[Game]) -> str:
     good = sum(game.status[1] == "ok" for game in games)
-    size = sum(game.size for game in games) / 1e9
-    return f"{plural(len(games), 'game')}  ·  {size:.1f} GB  ·  {good} in Redump"
+    size = sum(game.size for game in games)
+    return f"{plural(len(games), 'game')}  ·  {gigabytes(size)}  ·  {good} in Redump"

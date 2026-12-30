@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QMessageBox, QProgressBar, QPushButton, QWidget)
 
 from . import export
+from .dump import gigabytes
 from .merge import Cancelled, Result
 from .widgets import Dialog, PathField, Text
 
@@ -144,8 +145,8 @@ class ExportDialog(Dialog):
                                 else "Failed")
         if done:
             self.show_message(f"Saved as {outcome.path.name}. It holds the same game in "
-                              f"{outcome.size / 1e9:.2f} GB instead of "
-                              f"{outcome.iso_size / 1e9:.2f} GB.")
+                              f"{gigabytes(outcome.size)} instead of "
+                              f"{gigabytes(outcome.iso_size)}.")
         elif not isinstance(outcome, Cancelled):
             self.show_message(str(outcome))
         self.refresh()

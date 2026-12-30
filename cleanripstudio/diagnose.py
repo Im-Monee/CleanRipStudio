@@ -232,7 +232,7 @@ def diagnose(dump: Dump, folder: Path, progress: Progress = lambda stage, value:
 ####################
 
 def _size(value: int) -> str:
-    return f"{value / 1e6:,.1f} MB" if value >= 1e6 else f"{value / 1024:.0f} KB"
+    return f"{value / 1024**2:,.1f} MB" if value >= 1024**2 else f"{value / 1024:.0f} KB"
 
 
 def describe(result: Diagnosis) -> tuple[str, list[str], str]:
@@ -244,7 +244,7 @@ def describe(result: Diagnosis) -> tuple[str, list[str], str]:
                 f"Everything that has checksums on the disc is correct: {result.coverage:.1%} of "
                 f"it. The difference is in the other {_size(rest)}, which are mostly unused "
                 "space and headers. Dump the disc again to get a perfect copy.")
-    lines = [f"{p.files[0]}, at {p.offset / 1e6:,.1f} MB: {_size(p.bad)} damaged"
+    lines = [f"{p.files[0]}, at {p.offset / 1024**2:,.1f} MB: {_size(p.bad)} damaged"
              for p in places[:SHOWN]]
     if len(places) > SHOWN:
         lines.append(f"... and {len(places) - SHOWN} more places")

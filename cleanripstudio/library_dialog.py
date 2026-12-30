@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QHea
 
 from . import export, library
 from .art import ArtView
-from .dump import DumpError
+from .dump import DumpError, gigabytes
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
 from .online import COVER_KINDS, RedumpResult, find_art
@@ -132,7 +132,7 @@ class LibraryDialog(JobDialog):
         self.table.setRowCount(len(games))
         for row, game in enumerate(games):
             values = (breakable(game.title), game.header.game_id, game.header.region, game.kind,
-                      f"{game.size / 1e9:.2f} GB", "")
+                      gigabytes(game.size), "")
             for column, value in enumerate(values):
                 self.table.setItem(row, column, QTableWidgetItem(value))
             self.show_status(row)

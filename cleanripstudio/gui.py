@@ -19,7 +19,7 @@ from . import __version__, card, config, diagnose
 from .art import ArtView, LogoView
 from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
 from .diagnose_dialog import DiagnoseDialog
-from .dump import Dump, DumpError, from_iso, from_parts, part_number, plural, scan
+from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, part_number, plural, scan
 from .export_dialog import ExportDialog
 from .import_dialog import ImportDialog
 from .library_dialog import LibraryDialog
@@ -494,7 +494,7 @@ class Window(QMainWindow):
         self.table.setRowCount(len(dumps))
         for row, dump in enumerate(dumps):
             values = (breakable(dump.title), dump.header.game_id, dump.header.region,
-                      f"{dump.size / 1e9:.2f} GB", "")
+                      gigabytes(dump.size), "")
             for column, value in enumerate(values):
                 self.table.setItem(row, column, QTableWidgetItem(value))
             self.update_status(row)
@@ -770,17 +770,17 @@ class Window(QMainWindow):
         if not ready or choice == "keep":
             return
         if choice == "ask":
-            size = sum(dump.size for dump, _ in ready) / 1e9
+            size = sum(dump.size for dump, _ in ready)
             if len(ready) == 1:
                 dump, result = ready[0]
                 names = "\n".join(p.name for p in dump.parts)
                 text = (f"{result.iso.name} is complete: it matches dumpinfo and Redump.\n\n"
-                        f"Delete these files and free {size:.1f} GB?\n\n{names}\n\n")
+                        f"Delete these files and free {gigabytes(size)}?\n\n{names}\n\n")
             else:
                 names = "\n".join(f"{dump.title}: {plural(len(dump.parts), 'file')}"
                                   for dump, _ in ready)
                 text = (f"{len(ready)} ISOs are complete: they match dumpinfo and Redump.\n\n"
-                        f"Delete the .part files of these games and free {size:.1f} GB?\n\n"
+                        f"Delete the .part files of these games and free {gigabytes(size)}?\n\n"
                         f"{names}\n\n")
             box = QMessageBox(QMessageBox.Icon.Question, "Delete the Parts?",
                               text + "They cannot be recovered.", parent=self)

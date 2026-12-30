@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from .dump import Dump, DumpError, part_number, simple_name
+from .dump import Dump, DumpError, gigabytes, part_number, simple_name
 from .online import RedumpResult, check_redump
 
 ##########
@@ -118,7 +118,7 @@ def check_folder(folder: Path, size: int, reserved: dict[int, int] | None = None
         raise OutputError("This drive is FAT32, which cannot hold files over 4 GB.")
     if free < size_needed:
         raise OutputError(
-            f"Not enough free space: {size_needed / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free.")
+            f"Not enough free space: {gigabytes(size_needed)} needed, {gigabytes(free)} free.")
 
 
 def check_output(dump: Dump, folder: Path, reserved: dict[int, int] | None = None) -> None:

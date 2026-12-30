@@ -34,4 +34,4 @@ downloads nodtool, and opens the window. On Linux it needs `xdotool`.
 
 GitHub can build all of them: in *Actions*, choose *Programs*, then *Run workflow*. The files go in a
 draft release, which stays hidden until you publish it. If that version is already published, they
-stay in the run.
+stay in the run, unless you tick *Replace the files of this version*.

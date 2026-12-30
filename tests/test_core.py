@@ -59,6 +59,13 @@ def test_simple_name(full, simple):
     assert dump.simple_name(full) == simple
 
 
+@pytest.mark.parametrize("size, text", [
+    (4_699_979_776, "4.37 GB"), (8_511_160_320, "7.92 GB"), (1_459_978_240, "1.35 GB"),
+    (0, "0.00 GB")])
+def test_sizes_are_the_ones_that_windows_shows(size, text):
+    assert dump.gigabytes(size) == text
+
+
 def test_merge_from_sd_root(tmp_path):
     sd = tmp_path / "sd"
     data = make(sd / "cleanrip/dumps/Super Mario Galaxy 2 (Europe) [SB4P01]")

@@ -1,6 +1,12 @@
 # Builds the programs for every system and puts them in a draft release. Only started by hand.
 name: Programs
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: Replace the files of this version if it is already published
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -74,6 +80,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      REPLACE: ${{ inputs.replace }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -84,6 +91,10 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' cleanripstudio/__init__.py)
           state=$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$state" = false ] && [ "$REPLACE" = true ]; then
+            gh release upload "v$version" dist/* --clobber
+            exit 0
+          fi
           if [ "$state" = false ]; then
             echo "::notice::v$version is already published, so it was not changed. The files are in this run."
             exit 0
