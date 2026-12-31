@@ -20,7 +20,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `region.py` | writes a copy with another region |
 | `library.py`, `records.py` | the games in a folder and the results that were already checked |
 | `details.py` | year, developer, genre, players, and story from the GameTDB database |
-| `packs.py` | every cover and disc of a console, from the packs of GameTDB |
+| `packs.py` | every cover and disc for a console from the packs of GameTDB |
 | `duplicates.py` | finds games with more than one copy and removes the chosen files |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |

@@ -291,7 +291,7 @@ class SettingsDialog(Dialog):
         self.parts_note.setText({
             "ask": "The program asks before it deletes the parts of a perfect copy.",
             "delete": "They are deleted without a question if the game is a perfect copy.",
-            "keep": "They are always kept, without a question."}[saved])
+            "keep": "They are always kept without a question."}[saved])
 
     def change_keep(self, on: bool) -> None:
         records.keep_results(on)
@@ -304,7 +304,7 @@ class SettingsDialog(Dialog):
         self.results_size.setText(f"Space used now: {file_size(records.size())}")
         self.results_note.setText(
             "The results stay when the program closes." if self.keep.isChecked() else
-            "The results are deleted when the program closes. Only the checksums stay, because "
+            "The results are deleted when the program closes. Only the checksums stay because "
             "Verify Files needs them.")
 
     def count_pictures(self) -> None:

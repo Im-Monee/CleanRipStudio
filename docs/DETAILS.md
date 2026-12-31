@@ -71,13 +71,13 @@ time to all at once. If GameTDB refuses some, their arrows come back, and you ca
 
 ### All the covers and discs
 
-*File > Settings* has a button for Wii and one for GameCube. They download every cover and disc of
+*File > Settings* has a button for Wii and one for GameCube. They download every cover and disc for
 that console from the packs that GameTDB offers. The window shows the size before it starts: about
 500 MB for Wii and 250 MB for GameCube.
 
 * Pictures that are already here are kept. You can stop at any time. The next time, only the
   missing pictures are downloaded.
-* The packs have the front of each cover, in a smaller size. A small arrow on such a cover downloads
+* The packs have the front of each cover in a smaller size. A small arrow on such a cover downloads
   the whole one.
 * GameTDB sends only so many files to one computer. If it stops, the program says so, and you can go
   on later.
@@ -221,7 +221,7 @@ For `library --verify`, it means that every file is intact. For `repair`, it mea
 
 Covers and disc pictures come from GameTDB. They are downloaded only when you click the arrow in
 their place or *Get Missing Covers*, and only the game ID is sent. The packs with all of them are
-downloaded only from *File > Settings*. *File > Settings* can
-delete all these pictures. The details of the games are one file for all of them, downloaded only
-when you ask. The Redump list comes from redump.info. At start, the program asks GitHub for the number of the latest version. You can turn
-all of this off with *Allow internet access* in *File > Settings*.
+downloaded only when you ask in *File > Settings*, which can also delete all these pictures. The
+details of the games are one file for all of them, downloaded only when you ask. The Redump list
+comes from redump.info. At start, the program asks GitHub for the number of the latest version. You
+can turn all of this off with *Allow Internet Access* in *File > Settings*.
