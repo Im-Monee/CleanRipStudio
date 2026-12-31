@@ -23,7 +23,8 @@ def check_export() -> None:
             subprocess.run(["fsutil", "sparse", "setflag", str(iso)], capture_output=True)
         with iso.open("r+b" if iso.exists() else "wb") as file:
             file.write(b"GXXE01".ljust(0x1C, b"\0") + b"\xc2\x33\x9f\x3d" + b"Example Game")
-            file.truncate(GAMECUBE)
+            file.seek(GAMECUBE - 1)
+            file.write(b"\0")
         # This downloads nodtool, writes the copy and reads it back.
         subprocess.run([program, "export", str(iso), "rvz", "-y"], check=True, timeout=600)
         assert iso.with_suffix(".rvz").stat().st_size > 0
