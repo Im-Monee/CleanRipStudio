@@ -102,6 +102,14 @@ def apply_theme(app: QApplication, choice: str) -> None:
         QProgressBar {{ background: {c['base']}; border: 1px solid {c['border']};
             border-radius: 6px; text-align: center; min-height: 20px; }}
         QProgressBar::chunk {{ background: {c['accent']}; border-radius: 5px; }}
+        QListWidget, QTreeWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
+        QTreeWidget {{ outline: 0; }}
+        QTreeWidget::item {{ padding: 5px 4px; }}
+        QTreeWidget::item:selected {{ background: {c['accent']}; color: white; }}
+        QTreeWidget::indicator {{ background: {c['base']}; border: 1px solid {c['muted']};
+            border-radius: 3px; width: 14px; height: 14px; }}
+        QTreeWidget::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']};
+            image: url("{check}"); }}
         QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
         QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 4px;
             min-height: 30px; margin: 1px; }}
@@ -363,7 +371,7 @@ class Window(QMainWindow):
 
         tools = self.menuBar().addMenu("&Tools")
         self.start_actions.append(add(tools, "&Library…", self.open_library,
-                "All the games in a folder, with cover, format, size, and Redump result", "Ctrl+L"))
+                "All the games in a folder, with cover, details, duplicates, and Redump result", "Ctrl+L"))
         tools.addSeparator()
         self.export_action = add(tools, "&Export…", self.open_export,
                 "Write a WBFS or RVZ copy of the selected game after it was checked", "Ctrl+E")
@@ -972,10 +980,12 @@ class Window(QMainWindow):
     ###########################
 
     def open_library(self) -> None:
-        dialog = LibraryDialog(self, self.settings["library"], self.settings["online"])
+        dialog = LibraryDialog(self, self.settings["library"], self.settings["online"],
+                               self.settings["library_view"])
         dialog.exec()
-        if dialog.folder != self.settings["library"]:
-            self.settings["library"] = dialog.folder
+        if (dialog.folder, dialog.view) != (self.settings["library"],
+                                            self.settings["library_view"]):
+            self.settings.update(library=dialog.folder, library_view=dialog.view)
             self.save_settings()
         self.art.forget()  # the library may have downloaded pictures
         self.show_dump()

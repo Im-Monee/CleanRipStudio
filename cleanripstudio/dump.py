@@ -62,6 +62,7 @@ class DiscHeader:
     title: str = ""
     system: str = ""  # "wii", "gc" or "" when unknown
     disc_number: int = 1
+    version: int = 0  # of the disc: 1 is "Rev 1"
 
     @property
     def region(self) -> str:
@@ -251,6 +252,7 @@ def read_header(path: Path, offset: int = 0) -> DiscHeader:
         title=title.decode(encoding, "replace").strip(),
         system=system,
         disc_number=data[6] + 1,
+        version=data[7],
     )
 
 

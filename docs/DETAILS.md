@@ -59,6 +59,31 @@ The result is remembered, even if you rename or move the file.
 Many programs leave unused data out of WBFS files. Such a file is not in Redump, but the game can
 still be fine.
 
+*Show Covers* changes the list to a wall of covers. The dot on a cover has the color of its Redump
+result. *Get Missing Covers* downloads the ones that are not saved yet. Double-click a game for its
+details.
+
+## Game details
+
+*Game Details* in the library shows the release date, developer, publisher, genre, players, age
+rating, and story of a game.
+
+* They come from [GameTDB](https://www.gametdb.com), a free database that anyone can improve. Some
+  games have no story there, and a few are missing.
+* The first time, the program downloads the whole database (about 2.5 MB). GameTDB does not learn
+  which games you have. After a month, you can update it.
+
+## Find duplicates
+
+*Find Duplicates* in the library lists the games that are in the folder more than once, for
+example as ISO and as RVZ, and how much space you can free.
+
+* Files count as the same game if the game ID, the disc number, and the version of the disc are
+  the same. If all of them were checked, the program also says whether they hold the same data.
+* Nothing is selected for you. The window moves the files you check to the Recycle Bin. The numbered
+  menu deletes them for good, after asking twice.
+* One copy of each game always stays, and the program checks that it is not damaged or changed.
+
 ## Merge and verify
 
 1. Finds the dumps in the folder you choose, or takes the parts you select.
@@ -134,6 +159,8 @@ On Windows, use `CleanRipStudio-cli.exe`; on Linux, `./start-linux.sh`:
     ./start-linux.sh library ~/Games --check
     ./start-linux.sh library ~/Games --verify -y
     ./start-linux.sh library ~/Games --search mario --console wii --region europe --result match
+    ./start-linux.sh library ~/Games --duplicates
+    ./start-linux.sh details ~/Games/GAME.iso -y
     ./start-linux.sh list /media/sd
     ./start-linux.sh merge /media/sd -o ~/ISOs -y
     ./start-linux.sh check ~/ISOs
@@ -152,6 +179,7 @@ For `library --verify`, it means that every file is intact. For `repair`, it mea
 ## Internet
 
 Covers and disc pictures come from GameTDB. They are downloaded only when you click the arrow in
-their place, and only the game ID is sent. *File > Settings* can delete all of them. The Redump list comes from
-redump.info. At start, the program asks GitHub for the number of the latest version. You can turn
+their place or *Get Missing Covers*, and only the game ID is sent. *File > Settings* can
+delete all these pictures. The details of the games are one file for all of them, downloaded only
+when you ask. The Redump list comes from redump.info. At start, the program asks GitHub for the number of the latest version. You can turn
 all of this off with *Allow internet access* in *File > Settings*.

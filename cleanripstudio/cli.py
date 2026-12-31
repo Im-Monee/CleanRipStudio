@@ -8,7 +8,8 @@ import threading
 from pathlib import Path
 from threading import Event
 
-from . import __version__, card, config, diagnose, export, library, region, repair, restore
+from . import (__version__, card, config, details, diagnose, duplicates, export, library, region,
+               repair, restore)
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
 from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, plural, scan, scan_isos
 from .merge import (Cancelled, HashMismatch, OutputError, Result, check_folder,
@@ -526,6 +527,76 @@ def show_library(folder: Path, settings: dict, check: bool = False, assume_yes: 
     return good and (not check or all(game.status[1] == "ok" for game in games))
 
 
+def choose_details(games: list[library.Game], settings: dict) -> None:
+    for number, game in enumerate(games, 1):
+        print(f"{number}. {game.title} [{game.header.game_id}]")
+    print("0. Back")
+    if number := ask_number(len(games)):
+        show_details(games[number - 1], settings)
+
+
+def show_details(game: library.Game, settings: dict, assume_yes: bool = False) -> bool:
+    """What GameTDB knows about a game. True if it knows it."""
+    if not details.saved() or (details.old() and settings["online"] and not assume_yes):
+        if not settings["online"]:
+            raise DumpError("The details are not downloaded yet, and internet access is off.")
+        if assume_yes or ask_yes_no("Download the details of every game from GameTDB? It is about "
+                                    "2.5 MB."):
+            print("Downloading the details...")
+            details.download()
+        elif not details.saved():
+            return False
+    found = details.find(game.header.game_id)
+    print(f"\n{found.title if found and found.title else game.title} [{game.header.game_id}]")
+    print(f"  {'Console:':11}{game.header.system_name}\n  {'Region:':11}{game.header.region}")
+    if not found:
+        print("GameTDB does not know this game.")
+        return False
+    for name, value in found.lines:
+        print(f"  {name + ':':11}{value}")
+    if found.story:
+        print(f"\n{found.story}")
+    print(f"\nFrom GameTDB: {details.PAGE.format(game_id=game.header.game_id)}")
+    return True
+
+
+def show_duplicates(folder: Path, ask: bool = True) -> None:
+    """List the games with more than one copy, and offer to delete some of the files."""
+    groups = duplicates.find(library.scan(folder))
+    print()
+    numbered: list[library.Game] = []
+    for group in groups:
+        print(f"{group.title} [{group.games[0].header.game_id}]")
+        for game in group.games:
+            numbered.append(game)
+            print(f"  {len(numbered)}. {game.path}  {game.kind}  {gigabytes(game.size)}  "
+                  f"{game.status[0]}")
+        print(f"  {duplicates.MEANING[group.data]}")
+    print(f"{duplicates.summary(groups)}.")
+    if not groups or not ask or not ask_yes_no("Delete some of these files?"):
+        return
+    chosen = [numbered[n - 1] for n in ask_numbers(len(numbered))]
+    if not chosen:
+        return
+    duplicates.check(groups, chosen)
+    print("These files will be deleted. They cannot be recovered:")
+    for game in chosen:
+        print(f"  {game.path}")
+    paths = {game.path for game in chosen}
+    for group in groups:
+        if group.data != duplicates.SAME and any(g.path in paths for g in group.games):
+            print(f"Warning: it is not proven that the copy of {group.title} you keep holds the "
+                  "same data.")
+    if not ask_yes_no(f"Delete them and free {gigabytes(sum(g.size for g in chosen))}?"):
+        print("The files were kept.")
+        return
+    failed = duplicates.remove(groups, chosen, Path.unlink)
+    for line in failed:
+        print(f"Could not delete {line}")
+    if not failed:
+        print("The files were deleted.")
+
+
 def ask_filter() -> library.Filter:
     """Four short questions. Empty means everything."""
     wanted = library.Filter(input("Name or ID (empty for all): ").strip())
@@ -556,12 +627,19 @@ def choose_library(settings: dict) -> None:
     wanted = library.Filter()
     while True:
         print("\n1. Search and filter\n2. Check these games with Redump\n"
-              "3. Verify these files: read them again to find damage\n0. Back")
-        choice = ask_number(3)
+              "3. Verify these files: read them again to find damage\n"
+              "4. Details of a game\n5. Find duplicates\n0. Back")
+        choice = ask_number(5)
         if choice == 0:
             return
         if choice == 1:
             wanted = ask_filter()
+        if choice == 4:
+            choose_details([g for g in library.scan(Path(saved)) if wanted.shows(g)], settings)
+            continue
+        if choice == 5:
+            show_duplicates(Path(saved))
+            continue
         show_library(Path(saved), settings, choice == 2, verify=choice == 3, wanted=wanted)
 
 
@@ -838,11 +916,16 @@ def main(argv: list[str]) -> int:
     games.add_argument("--check", action="store_true", help="check them with Redump")
     games.add_argument("--verify", action="store_true",
                        help="read the files again to find those that went bad")
+    games.add_argument("--duplicates", action="store_true",
+                       help="list the games with more than one copy")
     games.add_argument("--search", default="", help="only games with these words or this ID")
     games.add_argument("--console", choices=["wii", "gc"], default="", type=str.lower)
     games.add_argument("--region", default="", help="such as Europe or USA")
     games.add_argument("--result", choices=list(RESULTS), default="", type=str.lower)
     games.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
+    about = commands.add_parser("details", help="show year, developer, genre, players, and story")
+    about.add_argument("file", type=Path)
+    about.add_argument("-y", "--yes", action="store_true", help="do not ask to download them")
     damage = commands.add_parser("diagnose", help="find where a Wii dump is damaged")
     damage.add_argument("path", type=Path, nargs="+", help="folder of the dump, parts, or ISO")
     damage.add_argument("-o", "--output", help="folder for the temporary file")
@@ -856,7 +939,8 @@ def main(argv: list[str]) -> int:
     for command in (smaller, change, fix, back):
         command.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
         command.add_argument("--overwrite", action="store_true", help="with -y, replace the file")
-    for command in (merge, check, smaller, change, whole, games, damage, fix, back):
+    for command in (merge, check, smaller, change, whole, games, damage, fix, back,
+                    about):
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
     settings = config.load()
@@ -875,6 +959,11 @@ def main(argv: list[str]) -> int:
         if args.command == "import":
             return 0 if import_card(args.card or find_card(), Path(args.output).expanduser(),
                                     args.format, not args.no_iso, settings, args.yes) else 1
+        if args.command == "details":
+            return 0 if show_details(library.open_game(args.file), settings, args.yes) else 1
+        if args.command == "library" and args.duplicates:
+            show_duplicates(args.folder, ask=False)
+            return 0
         if args.command == "library":
             wanted = library.Filter(args.search, args.console, args.region,
                                     RESULTS.get(args.result, ""))

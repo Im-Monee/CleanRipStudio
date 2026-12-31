@@ -53,7 +53,9 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 | **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies, and exports them |
 | **Find the damage** | shows which places of a bad Wii dump are damaged and in which `.part` file |
 | **Repair a dump** | makes one good ISO from two or more dumps of the same disc that are damaged in different places |
-| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters. |
+| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. |
+| **Game details** | year, developer, genre, players, and story of each game, from GameTDB |
+| **Find duplicates** | shows the games you have more than once and how much space you can free. One good copy always stays. |
 | **Verify the library** | reads your files again and tells you if one went bad on the drive |
 | **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
 | **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
@@ -128,8 +130,8 @@ CleanRip Studio is under the [GNU General Public License, version 3](LICENSE) or
 
 - The logo and the icon are modified from the CleanRip logo by
   [emu_kidid](https://github.com/emukidid/cleanrip) (GPL, version 2 or later).
-- The list of known discs comes from [Redump](https://redump.info), and the covers from
-  [GameTDB](https://www.gametdb.com).
+- The list of known discs comes from [Redump](https://redump.info), and the covers and the
+  details of the games from [GameTDB](https://www.gametdb.com).
 - Exporting, restoring, finding and repairing the damage, and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
   It is not included; the program downloads it after asking you.
 - The window uses Qt for Python and the Inter font. Every license is in

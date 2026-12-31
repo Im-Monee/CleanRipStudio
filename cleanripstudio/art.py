@@ -157,7 +157,7 @@ def _put(p: QPainter, picture: QImage, place: QPolygonF) -> None:
     p.restore()
 
 
-def case_picture(cover: QImage, black: bool) -> QPixmap:
+def case_image(cover: QImage, black: bool) -> QImage:
     """Draw the case from the whole paper (back, spine and front) or from a front alone."""
     front, spine = cover, QImage()
     if cover.width() > cover.height():
@@ -191,7 +191,11 @@ def case_picture(cover: QImage, black: bool) -> QPixmap:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPolyline(EDGE)
     p.end()
-    return QPixmap.fromImage(image)
+    return image
+
+
+def case_picture(cover: QImage, black: bool) -> QPixmap:
+    return QPixmap.fromImage(case_image(cover, black))
 
 
 ####################################################################

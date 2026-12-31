@@ -19,10 +19,13 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `restore.py` | turns a compressed game back into an ISO |
 | `region.py` | writes a copy with another region |
 | `library.py`, `records.py` | the games in a folder and the results that were already checked |
+| `details.py` | year, developer, genre, players, and story from the database of GameTDB |
+| `duplicates.py` | finds games with more than one copy and removes the chosen files |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |
 | `cli.py` | the numbered menu and the commands |
 | `gui.py`, `steps.py`, `art.py` | the main window, the three steps with their marks, the pictures |
+| `wall.py` | the wall of covers in the library |
 | `widgets.py` | what all the windows share: texts that wrap, path fields, fixed sizes |
 | `job_dialog.py` and the other `*_dialog.py` | the other windows |
 
@@ -37,6 +40,8 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 
 - **The dumps are only read.** `merge.delete_parts` is the only exception. It needs a perfect
   match with dumpinfo and Redump, and the user must agree.
+- **Games are removed only by `duplicates.remove`.** The user chooses each file, and one good copy
+  must stay.
 - **No unfinished files.** Everything is written to a `.partial` file, verified, then renamed.
 - **Long jobs run in a thread.** They report with `progress(stage, value)` and stop when the
   `cancel` event is set. Threads never touch widgets: they send Qt signals.

@@ -14,7 +14,8 @@ from .widgets import Dialog
 
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
           "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
-          "merge": "Writing", "restore": "Restoring"}
+          "merge": "Writing", "restore": "Restoring", "covers": "Downloading covers",
+          "details": "Downloading the details"}
 
 
 ##########################
@@ -107,7 +108,7 @@ class JobDialog(Dialog):
     def on_progress(self, stage: str, value: float) -> None:
         self.progress.setValue(int(value * 1000))
         label = self.prefix + LABELS[stage]
-        self.progress.setFormat(label if stage in ("download", "redump")
+        self.progress.setFormat(label if stage in ("download", "redump", "details")
                                 else f"{label}  {value:.0%}")
 
     def _on_ended(self, outcome: object) -> None:

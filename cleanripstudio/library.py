@@ -46,6 +46,18 @@ class Game:
         return folder[1] if folder else self.header.title or stem
 
     @property
+    def files(self) -> list[Path]:
+        """The file, and the others of a split WBFS."""
+        found = [self.path]
+        if self.kind == "WBFS":
+            for n in range(1, 10):
+                more = self.path.with_suffix(f".wbf{n}")
+                if not more.is_file():
+                    break
+                found.append(more)
+        return found
+
+    @property
     def status(self) -> tuple[str, str]:
         """A few words, and a state from steps.STATES."""
         return STATUS[self.record.status if self.record else "unavailable"]
@@ -94,15 +106,10 @@ def _read(path: Path, known: dict[str, records.Record]) -> Game | None:
     header = _header(path, kind)
     if not header.system:
         return None
-    stamp, size = file_stamp(path), 0
-    if kind == "WBFS":
-        for n in range(1, 10):
-            more = path.with_suffix(f".wbf{n}")
-            if not more.is_file():
-                break
-            size += more.stat().st_size
-    return Game(path, kind, header, stamp, stamp[0] + size,
-                records.find(known, stamp, header.game_id))
+    stamp = file_stamp(path)
+    game = Game(path, kind, header, stamp, 0, records.find(known, stamp, header.game_id))
+    game.size = sum(file.stat().st_size for file in game.files)
+    return game
 
 
 def open_game(path: Path) -> Game:

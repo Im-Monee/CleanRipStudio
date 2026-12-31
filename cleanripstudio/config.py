@@ -18,8 +18,9 @@ OLD_APP = "CleanRipCombiner"  # the name before version 0.6
 USER_AGENT = f"{APP}/{__version__}"
 # delete_parts: "ask", "delete" or "keep" the .part files after a perfect merge.
 # library: the folder with the games, where the SD card is imported to.
+# library_view: "list" or "covers".
 DEFAULTS = {"theme": "system", "last_folder": "", "online": True, "delete_parts": "ask",
-            "library": "", "import_format": "iso", "keep_iso": True}
+            "library": "", "library_view": "list", "import_format": "iso", "keep_iso": True}
 
 
 ###########
@@ -61,6 +62,8 @@ def load() -> dict:
         pass
     if settings["delete_parts"] not in ("ask", "delete", "keep"):
         settings["delete_parts"] = "ask"
+    if settings["library_view"] not in ("list", "covers"):
+        settings["library_view"] = "list"
     if settings["import_format"] not in ("iso", "wbfs", "rvz"):
         settings["import_format"] = "iso"
     return settings
