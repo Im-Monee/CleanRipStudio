@@ -310,10 +310,12 @@ def test_settings_are_saved_at_once(tmp_path, window):
     from cleanripstudio import config
     dialog = window.gui.SettingsDialog(window, window.settings)
     dialog.show()
-    dialog.theme.setCurrentIndex(dialog.theme.findData("dark"))
+    dialog.modes["dark"].click()
+    dialog.looks["cherry"].click()
     dialog.online.setChecked(True)
     dialog.parallel.setCurrentIndex(dialog.parallel.findData(0))
     saved = config.load()
+    assert saved["color"] == "cherry"
     assert (saved["theme"], saved["online"], saved["parallel_covers"]) == ("dark", True, 0)
     assert clipped(dialog) == []
     dialog.keep.setChecked(True)

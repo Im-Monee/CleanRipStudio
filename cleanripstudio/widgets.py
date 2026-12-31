@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QLayout, QLineEdit, QScrollArea,
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QLabel, QLayout, QLineEdit,
+                               QProgressBar, QScrollArea,
                                QTableWidget, QTableWidgetItem, QHeaderView, QVBoxLayout, QWidget)
+
+from . import themes
 
 #########
 # Texts #
@@ -66,6 +70,60 @@ class PathField(QLineEdit):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.show_path()
+
+
+##########################
+# Progress and on or off #
+##########################
+
+class ProgressBar(QProgressBar):
+    """Its text has another color on the full part, so that it can be read everywhere."""
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area, shape = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), QPainterPath()
+        shape.addRoundedRect(area, 6, 6)
+        p.fillPath(shape, themes.color("base"))
+        length = max(0, self.value() - self.minimum()) / max(1, self.maximum() - self.minimum())
+        full = QRectF(0, 0, self.width() * length, self.height())
+        for part, back, front in ((full, "fill", "on"),
+                                  (QRectF(self.rect()).adjusted(full.width(), 0, 0, 0), "base",
+                                   "text")):
+            p.save()
+            p.setClipRect(part)
+            p.fillPath(shape, themes.color(back))
+            p.setPen(themes.color(front))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+            p.restore()
+        p.setPen(QPen(themes.color("border"), 1))
+        p.drawPath(shape)
+
+
+class Switch(QCheckBox):
+    """A check box that looks like a switch. The text for it is beside it."""
+
+    def __init__(self, on: bool):
+        super().__init__()
+        self.setChecked(on)
+        self.setFixedSize(44, 26)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def hitButton(self, point) -> bool:
+        return self.rect().contains(point)
+
+    def paintEvent(self, _event) -> None:
+        p, on = QPainter(self), self.isChecked()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        ring = "text" if self.hasFocus() else "fill" if on else "muted"
+        p.setPen(QPen(themes.color(ring), 1.5))
+        p.setBrush(themes.color("fill" if on else "window"))
+        p.drawRoundedRect(area, 11, 11)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(themes.color("on" if on else "muted"))
+        p.drawEllipse(QPointF(area.right() - 11 if on else area.left() + 11,
+                              area.center().y()), 7, 7)
 
 
 ###################

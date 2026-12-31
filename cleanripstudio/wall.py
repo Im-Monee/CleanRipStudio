@@ -7,15 +7,15 @@ import threading
 from collections import deque
 
 from PySide6.QtCore import QElapsedTimer, QModelIndex, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap, QTextOption
+from PySide6.QtGui import QImage, QPainter, QPalette, QPixmap, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QListView, QListWidget, QListWidgetItem,
                                QStyle, QStyledItemDelegate, QWidget)
 
+from . import themes
 from .art import arrow_place, case_image, downloads, draw_empty
 from .dump import DiscHeader
 from .library import Game
 from .online import COVER_KINDS, find_art
-from .steps import STATES
 
 COVER = QSize(142, 200)
 CELL = QSize(162, 252)
@@ -51,9 +51,7 @@ class Painter(QStyledItemDelegate):
         p.setPen(Qt.PenStyle.NoPen)
         selected = option.state & QStyle.StateFlag.State_Selected
         if selected or option.state & QStyle.StateFlag.State_MouseOver:
-            color = QColor(palette.color(QPalette.ColorRole.Highlight))
-            color.setAlphaF(0.30 if selected else 0.12)
-            p.setBrush(color)
+            p.setBrush(themes.color("accent", 0.30 if selected else 0.12))
             p.drawRoundedRect(area, 8, 8)
         place = cover_place(QRectF(option.rect))
         picture = self.wall.pictures.get(game.header.game_id)
@@ -69,7 +67,7 @@ class Painter(QStyledItemDelegate):
         if state != "todo":
             p.setOpacity(1)
             p.setPen(palette.color(QPalette.ColorRole.Base))
-            p.setBrush(QColor(STATES[state][0]))
+            p.setBrush(themes.color(state))
             p.drawEllipse(QRectF(place.right() - 15, place.top() + 2, 13, 13))
         p.setPen(text)
         lines = QRectF(area.left() + 5, place.bottom() + 2, area.width() - 10,

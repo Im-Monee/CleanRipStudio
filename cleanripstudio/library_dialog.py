@@ -6,11 +6,11 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget)
 
-from . import export, library
+from . import export, library, themes
 from .art import GameArt
 from .details_dialog import DetailsDialog
 from .dump import DumpError, gigabytes, plural
@@ -18,7 +18,6 @@ from .duplicates_dialog import DuplicatesDialog
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
 from .online import RedumpResult
-from .steps import STATES
 from .wall import Wall
 from .widgets import Columns, Text, cell, fit_rows, fix_size, side_panel
 
@@ -319,10 +318,15 @@ class LibraryDialog(JobDialog):
         text, state = self.games[row].status
         self.table.item(row, 5).setText(text)
         self.table.item(row, 5).setToolTip(text)
-        self.table.item(row, 5).setForeground(QColor(STATES[state][0]))
+        self.table.item(row, 5).setForeground(themes.color(state))
         self.show_summary()
         if row == self.table.currentRow():
             self.show_details()
+
+    def show_colors(self) -> None:
+        """Another theme: the results have other colors."""
+        for row in range(len(self.games)):
+            self.show_status(row)
 
     def on_checked(self, row: int) -> None:
         """After a game was looked up. One that could not be checked keeps its mark."""

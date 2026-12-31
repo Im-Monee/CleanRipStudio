@@ -28,6 +28,8 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `gui.py`, `steps.py`, `art.py` | the main window, the three steps with their marks, the pictures |
 | `home.py` | parts of the main window: icons, colored results, small covers, and the first buttons |
 | `wall.py` | the wall of covers in the library |
+| `themes.py` | the colors of all the windows, and how easy they are to read |
+| `settings_dialog.py` | the settings |
 | `background.py` | the jobs at the top of the main window that go on when their window is closed |
 | `widgets.py` | what all the windows share: texts that wrap, path fields, fixed sizes |
 | `job_dialog.py` and the other `*_dialog.py` | the other windows |

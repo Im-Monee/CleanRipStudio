@@ -6,11 +6,11 @@ import threading
 from typing import Callable
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QProgressBar, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from . import export
 from .merge import Cancelled
-from .widgets import Dialog
+from .widgets import Dialog, ProgressBar
 
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
           "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
@@ -56,7 +56,7 @@ class JobDialog(Dialog):
         self.prefix = ""
         self.progressed.connect(self.on_progress)
         self.ended.connect(self._on_ended)
-        self.progress = QProgressBar()
+        self.progress = ProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFormat("")
         self.start_button = QPushButton(action)

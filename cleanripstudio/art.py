@@ -9,6 +9,7 @@ from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QP
                            QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from . import themes
 from .dump import DiscHeader
 from .online import COVER_KINDS, DISC_KINDS, find_art, saved_kind
 
@@ -16,7 +17,6 @@ from .online import COVER_KINDS, DISC_KINDS, find_art, saved_kind
 # Colors and timing #
 #####################
 
-ACCENT, GLOW = QColor("#3d9be9"), QColor("#8b6cf6")
 FADE = 350  # ms
 
 
@@ -242,10 +242,11 @@ def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active:
 def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
                 solid: float = 0) -> None:
     """solid is for an arrow on a picture, which needs a background."""
-    p.setPen(QPen(ACCENT, 1.5))
-    p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16) if not solid else _alpha(QColor("white"), solid))
+    p.setPen(QPen(themes.color("accent"), 1.5))
+    p.setBrush(themes.color("fill") if active else themes.color("base", solid) if solid
+               else themes.color("accent", 0.16))
     p.drawEllipse(center, radius, radius)
-    pen = QPen(QColor("white") if active else ACCENT, radius * 0.13)
+    pen = QPen(themes.color("on" if active else "accent"), radius * 0.13)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -282,10 +283,10 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
             sheen.setColorAt(stop, _alpha(text, value))
         p.fillPath(shape, sheen)
         comet = QConicalGradient(area.center(), angle)
-        comet.setColorAt(0, ACCENT)
-        comet.setColorAt(0.3, _alpha(GLOW, 0.75))
-        comet.setColorAt(0.65, _alpha(GLOW, 0))
-        comet.setColorAt(1, _alpha(GLOW, 0))
+        comet.setColorAt(0, themes.color("accent"))
+        comet.setColorAt(0.3, themes.color("glow", 0.75))
+        comet.setColorAt(0.65, themes.color("glow", 0))
+        comet.setColorAt(1, themes.color("glow", 0))
         for width, opacity in ((11, 0.2), (4, 1.0)):
             pen = QPen(comet, width)
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -299,7 +300,7 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
         head += QPointF(math.cos(math.radians(angle)) * radius,
                         -math.sin(math.radians(angle)) * radius)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_alpha(ACCENT, 0.3))
+        p.setBrush(themes.color("accent", 0.3))
         p.drawEllipse(head, 6, 6)
         p.setBrush(QColor("white"))
         p.drawEllipse(head, 2.6, 2.6)
@@ -324,9 +325,9 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
     length = track.width() * 0.45
     left = track.left() - length + eased * (track.width() + length)
     beam = QLinearGradient(left, 0, left + length, 0)
-    beam.setColorAt(0, _alpha(GLOW, 0))
-    beam.setColorAt(0.55, GLOW)
-    beam.setColorAt(1, ACCENT)
+    beam.setColorAt(0, themes.color("glow", 0))
+    beam.setColorAt(0.55, themes.color("glow"))
+    beam.setColorAt(1, themes.color("accent"))
     for grow, opacity in ((5, 0.14), (2.5, 0.22), (0, 1.0)):
         limit, light = QPainterPath(), QPainterPath()
         limit.addRoundedRect(track.adjusted(-grow, -grow, grow, grow), 3 + grow, 3 + grow)

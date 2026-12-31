@@ -4,6 +4,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtWidgets import QComboBox
+
 from cleanripstudio import batch, config, dump, gui, merge
 from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures)
 
@@ -50,11 +52,11 @@ def clipped(window):
     bad = []
     for widget in window.findChildren(gui.QWidget):
         if widget.window() is not window or not widget.isVisible() or not isinstance(
-                widget, (gui.QLabel, gui.QPushButton, gui.QCheckBox, gui.QComboBox)):
+                widget, (gui.QLabel, gui.QPushButton, gui.QCheckBox, QComboBox)):
             continue
         needed = (widget.heightForWidth(widget.width()) if widget.hasHeightForWidth()
                   else widget.minimumSizeHint().height())
-        text = widget.currentText() if isinstance(widget, gui.QComboBox) else widget.text()
+        text = widget.currentText() if isinstance(widget, QComboBox) else widget.text()
         if text and (widget.minimumSizeHint().width() > widget.width()
                      or needed > widget.height()):
             bad.append(text)

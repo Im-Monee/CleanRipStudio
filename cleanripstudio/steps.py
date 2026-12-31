@@ -3,9 +3,10 @@
 import math
 
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from . import themes
 from .widgets import Text
 
 #####################
@@ -13,10 +14,9 @@ from .widgets import Text
 #####################
 
 STAGES = ("merge", "verify", "redump")
-OK, WARN, BAD, TODO = "#2e9e5b", "#d08700", "#d64545", "#8a8f98"
-# state: (color, name read by screen readers)
-STATES = {"todo": (TODO, "Not started"), "running": ("", "Running"), "ok": (OK, "Done"),
-          "warn": (WARN, "Not certain"), "bad": (BAD, "Failed")}
+# The name of each state for screen readers. Its color has the same key in themes.py.
+STATES = {"todo": "Not started", "running": "Running", "ok": "Done",
+          "warn": "Not certain", "bad": "Failed"}
 
 
 def progress_states(stage: str, failed: bool) -> list[str]:
@@ -41,7 +41,7 @@ class Mark(QWidget):
         self.set("todo")
 
     def set(self, state: str) -> None:
-        self.setAccessibleName(STATES[state][1])
+        self.setAccessibleName(STATES[state])
         if state == "running" and self.state != "running":
             self.clock.start()
             self.timer.start()
@@ -58,13 +58,11 @@ class Mark(QWidget):
             for n in range(3):
                 # One wave runs through the dots, from left to right.
                 wave = 0.5 + 0.5 * math.sin(self.clock.elapsed() / 160 - n * 0.9)
-                color = self.palette().color(QPalette.ColorRole.Highlight)
-                color.setAlphaF(0.45 + 0.55 * wave)
-                p.setBrush(color)
+                p.setBrush(themes.color("accent", 0.45 + 0.55 * wave))
                 radius = 2.0 + 0.6 * wave
                 p.drawEllipse(QPointF(3 + n * 6.5, 8.5 - 2.5 * wave), radius, radius)
             return
-        pen = QPen(QColor(STATES[self.state][0]), 2.2)
+        pen = QPen(themes.color(self.state), 2.2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)

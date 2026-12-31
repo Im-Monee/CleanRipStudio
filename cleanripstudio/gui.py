@@ -9,20 +9,19 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
-                           QKeySequence, QPalette)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
-                               QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtGui import (QAction, QDesktopServices, QFont, QFontDatabase, QIcon,
+                           QKeySequence)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
-                               QProgressBar, QPushButton, QStackedWidget, QTableWidget,
+                               QPushButton, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import __version__, card, config, diagnose, records
+from . import __version__, card, config, diagnose, records, themes
 from .art import GameArt, LogoView, downloads
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
 from .diagnose_dialog import DiagnoseDialog
-from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, part_number,
+from .dump import (Dump, DumpError, from_iso, from_parts, gigabytes, part_number,
                    plural, scan)
 from .export_dialog import ExportDialog
 from .home import ROW, SMALL_COVER, Badge, SmallCovers, StartButton, icon
@@ -32,14 +31,13 @@ from .library import Game, open_game
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
-from .packs_dialog import PacksDialog
-from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, delete_art,
-                     newer_version, saved_art)
+from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, newer_version)
 from .region_dialog import RegionDialog
 from .repair_dialog import RepairDialog
 from .restore_dialog import RestoreDialog
-from .steps import STAGES, STATES, Steps, progress_states
-from .widgets import (Columns, Dialog, Text, breakable, cell, fit_rows, side_panel,
+from .settings_dialog import SettingsDialog
+from .steps import STAGES, Steps, progress_states
+from .widgets import (Columns, Dialog, ProgressBar, Text, breakable, cell, fit_rows, side_panel,
                       smallest_size)
 
 ########
@@ -49,107 +47,6 @@ from .widgets import (Columns, Dialog, Text, breakable, cell, fit_rows, side_pan
 COVER, DISC = (190, 266), (170, 170)
 LOGO_WIDTH = 380
 IMAGES = Path(__file__).parent / "images"
-THEMES = {
-    "light": dict(window="#f4f5f7", base="#ffffff", text="#1d2129", muted="#69707d",
-                  border="#d5d9e0", button="#ffffff", accent="#1976c9"),
-    "dark": dict(window="#1e2126", base="#272b32", text="#e8eaed", muted="#9aa1ad",
-                 border="#3b414b", button="#30353e", accent="#3d9be9"),
-}
-
-
-def apply_theme(app: QApplication, choice: str) -> dict[str, str]:
-    """Use these colors in every window, and return them."""
-    if choice not in THEMES:
-        dark = app.styleHints().colorScheme() == Qt.ColorScheme.Dark
-        choice = "dark" if dark else "light"
-    c = THEMES[choice]
-    palette = QPalette()
-    roles = QPalette.ColorRole
-    for role, key in ((roles.Window, "window"), (roles.Base, "base"), (roles.Text, "text"),
-                      (roles.WindowText, "text"), (roles.Button, "button"),
-                      (roles.ButtonText, "text"), (roles.AlternateBase, "window"),
-                      (roles.Highlight, "accent"), (roles.PlaceholderText, "muted"),
-                      (roles.ToolTipBase, "base"), (roles.ToolTipText, "text")):
-        palette.setColor(role, QColor(c[key]))
-    palette.setColor(roles.HighlightedText, QColor("#ffffff"))
-    for role in (roles.Text, roles.WindowText, roles.ButtonText):
-        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(c["muted"]))
-    app.setPalette(palette)
-    check = (IMAGES / "check.svg").as_posix()
-    accent = QColor(c["accent"])
-    chosen = f"rgba({accent.red()}, {accent.green()}, {accent.blue()}, 40)"
-    app.setStyleSheet(f"""
-        QPushButton {{ background: {c['button']}; border: 1px solid {c['border']};
-            border-radius: 6px; padding: 7px 14px; }}
-        QPushButton:hover, QPushButton:focus {{ border-color: {c['accent']}; }}
-        QPushButton#primary {{ background: {c['accent']}; color: white; font-weight: 600;
-            border-color: {c['accent']}; }}
-        QPushButton:disabled, QPushButton#primary:disabled {{ background: {c['window']}; color: {c['muted']};
-            border-color: {c['border']}; }}
-        QPushButton#left {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
-        QPushButton#right {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
-        QPushButton#left:checked, QPushButton#right:checked {{ background: {c['accent']};
-            border-color: {c['accent']}; color: white; }}
-        QMenuBar {{ background: {c['window']}; border-bottom: 1px solid {c['border']};
-            padding: 3px 12px; }}
-        QMenuBar::item {{ background: transparent; border-radius: 4px; padding: 5px 10px; }}
-        QMenuBar::item:selected {{ background: {c['border']}; }}
-        QMenuBar QPushButton {{ padding: 3px 12px; }}
-        QMenu {{ background: {c['base']}; border: 1px solid {c['border']}; padding: 5px; }}
-        QMenu::item {{ border-radius: 4px; padding: 6px 28px 6px 14px; }}
-        QMenu::item:selected {{ background: {c['accent']}; color: white; }}
-        QMenu::item:disabled {{ background: transparent; color: {c['muted']}; }}
-        QMenu::separator {{ background: {c['border']}; height: 1px; margin: 5px 8px; }}
-        QLineEdit {{ background: {c['base']}; border: 1px solid {c['border']};
-            border-radius: 6px; padding: 6px 8px; }}
-        QCheckBox::indicator, QTableWidget::indicator {{ background: {c['base']}; border: 1px solid {c['muted']};
-            border-radius: 3px; width: 14px; height: 14px; }}
-        QCheckBox::indicator:checked, QTableWidget::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']};
-            image: url("{check}"); }}
-        QCheckBox::indicator:focus {{ border: 2px solid {c['accent']}; width: 12px;
-            height: 12px; }}
-        QCheckBox::indicator:checked:focus {{ border-color: {c['text']}; }}
-        QTableWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
-        QWidget#divider {{ background: {c['border']}; }}
-        QTableWidget::item {{ padding: 4px 8px; }}
-        QTableWidget#games {{ outline: 0; selection-background-color: transparent; }}
-        QTableWidget#games::item:selected {{ background: {chosen}; color: {c['text']}; }}
-        QPushButton#tool {{ background: transparent; border-color: transparent; padding: 7px 12px; }}
-        QPushButton#tool:hover:enabled {{ background: {c['button']}; border-color: {c['border']}; }}
-        QPushButton#tool:focus {{ border-color: {c['accent']}; }}
-        QPushButton#start, QPushButton#found {{ background: {c['base']}; border-radius: 10px; }}
-        QPushButton#found {{ border: 2px solid {c['accent']}; }}
-        QHeaderView::section {{ background: {c['window']}; color: {c['muted']}; border: none;
-            border-bottom: 1px solid {c['border']}; padding: 7px 8px; }}
-        QProgressBar {{ background: {c['base']}; border: 1px solid {c['border']};
-            border-radius: 6px; text-align: center; min-height: 20px; }}
-        QProgressBar::chunk {{ background: {c['accent']}; border-radius: 5px; }}
-        QListWidget, QTreeWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
-        QTreeWidget {{ outline: 0; }}
-        QTreeWidget::item {{ padding: 5px 4px; }}
-        QTreeWidget::item:selected {{ background: {c['accent']}; color: white; }}
-        QTreeWidget::indicator {{ background: {c['base']}; border: 1px solid {c['muted']};
-            border-radius: 3px; width: 14px; height: 14px; }}
-        QTreeWidget::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']};
-            image: url("{check}"); }}
-        QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
-        QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 4px;
-            min-height: 30px; margin: 1px; }}
-        QScrollBar::handle:vertical:hover {{ background: {c['muted']}; }}
-        QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
-        QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-        QLabel#title {{ font-size: 17px; font-weight: 600; }}
-        QLabel#muted {{ color: {c['muted']}; }}
-        QLabel#maker {{ background: {c['accent']}; color: white; font-weight: 600;
-            border-radius: 12px; padding: 5px 16px; }}
-        QFrame#card {{ background: {c['base']}; border: 1px solid {c['border']};
-            border-radius: 8px; }}
-    """)
-    if app.font().family() == "Inter":
-        # A new style sheet brings back the Windows font for lists, menus and messages.
-        app.setFont(app.font())
-    return c
-
 
 #########################################################
 # Signals                                               #
@@ -198,7 +95,7 @@ class SummaryDialog(Dialog):
                 text, state = f"{text}. {copy}", state if copy_state == "ok" else copy_state
             table.setItem(row, 0, QTableWidgetItem(breakable(job.dump.title)))
             item = QTableWidgetItem(breakable(text))
-            item.setForeground(QColor(STATES[state][0]))
+            item.setForeground(themes.color(state))
             table.setItem(row, 1, item)
         fit_rows(table)
         table.setMinimumHeight(min(380, 60 + 52 * len(jobs)))
@@ -206,132 +103,6 @@ class SummaryDialog(Dialog):
         buttons.rejected.connect(self.reject)
         self.column.addWidget(table)
         self.column.addWidget(buttons)
-
-
-class SettingsDialog(Dialog):
-    def __init__(self, parent: Window, settings: dict):
-        super().__init__(parent, "Settings", "How the program looks and what it may do by "
-                         "itself. Every change is saved at once.")
-        self.main, self.settings = parent, settings
-
-        def reset() -> None:
-            self.change("delete_parts", "ask")
-            self.reset_button.setEnabled(False)
-        self.reset_button = QPushButton("Reset Saved Choices")
-        self.reset_button.setEnabled(settings["delete_parts"] != "ask")
-        self.reset_button.clicked.connect(lambda: reset())
-        self.pictures_button = QPushButton("Delete Covers and Discs")
-        self.pictures_button.clicked.connect(lambda: self.delete_pictures())
-        self.pictures_note = Text(style="muted")
-        self.count_pictures()
-        every = QWidget()
-        both = QHBoxLayout(every)
-        both.setContentsMargins(0, 0, 0, 0)
-        both.setSpacing(10)
-        self.pack_buttons = []
-        for name, system in (("All for Wii…", "wii"), ("All for GameCube…", "gc")):
-            button = QPushButton(name)
-            button.setEnabled(settings["online"])
-            button.clicked.connect(lambda _=False, system=system: self.get_all(system))
-            both.addWidget(button)
-            self.pack_buttons.append(button)
-        self.theme = QComboBox()
-        for label, value in (("Same as System", "system"), ("Light", "light"), ("Dark", "dark")):
-            self.theme.addItem(label, value)
-        self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
-        self.online = QCheckBox("Allow internet access")
-        self.online.setChecked(settings["online"])
-        self.parallel = QComboBox()
-        choices = [(f"{n} at a Time", n) for n in (2, 4, 8, 16)]
-        for label, value in (("One at a Time", 1), *choices, ("All at Once", 0)):
-            self.parallel.addItem(label, value)
-        self.parallel.setCurrentIndex(max(0, self.parallel.findData(settings["parallel_covers"])))
-        self.keep = QCheckBox("Keep the Redump results")
-        self.keep.setChecked(settings["keep_results"])
-        self.results_size = QLabel()
-        self.results_size.setObjectName("muted")
-        self.results_note = Text(style="muted")
-        self.count_results()
-        results = QWidget()
-        beside = QHBoxLayout(results)
-        beside.setContentsMargins(0, 0, 0, 0)
-        beside.setSpacing(12)
-        beside.addWidget(self.keep)
-        beside.addWidget(self.results_size)
-        self.theme.currentIndexChanged.connect(lambda: self.change_theme())
-        self.online.toggled.connect(self.change_online)
-        self.parallel.currentIndexChanged.connect(
-            lambda: self.change("parallel_covers", self.parallel.currentData()))
-        self.keep.toggled.connect(self.change_keep)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(6)
-        grid.setColumnStretch(1, 1)
-        for row, (name, widget, note) in enumerate((
-                ("Theme", self.theme, "The colors of every window."),
-                ("Internet", self.online, "For the covers, the Redump list, nodtool, and the "
-                 "notice of new versions. Without it, the program uses what it saved before."),
-                ("Covers", self.parallel, "How many covers the library downloads together. If many "
-                 "are asked for at once, GameTDB may refuse some; they can be tried again."),
-                ("Results", results, self.results_note),
-                ("Questions", self.reset_button, "Ask again before the parts of a finished game "
-                 "are deleted or kept."),
-                ("Pictures", self.pictures_button, self.pictures_note),
-                ("", every, "Download every cover and disc that GameTDB has for a console. The "
-                 "size is shown before the download starts."))):
-            grid.addWidget(QLabel(name), row * 3, 0)
-            grid.addWidget(widget, row * 3, 1, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(Text(note, "muted") if isinstance(note, str) else note, row * 3 + 1, 1)
-            grid.setRowMinimumHeight(row * 3 + 2, 10)
-        self.column.addLayout(grid)
-        self.column.addWidget(buttons)
-
-    def change(self, name: str, value: object) -> None:
-        self.settings[name] = value
-        self.main.save_settings()
-
-    def change_online(self, on: bool) -> None:
-        self.change("online", on)
-        for button in self.pack_buttons:
-            button.setEnabled(on)
-
-    def get_all(self, system: str) -> None:
-        self.main.open_window(PacksDialog, lambda: PacksDialog(self.main, system))
-        self.count_pictures()
-        self.fit()
-
-    def change_theme(self) -> None:
-        self.change("theme", self.theme.currentData())
-        self.main.use_theme()
-        self.fit()
-
-    def change_keep(self, on: bool) -> None:
-        records.keep_results(on)
-        self.change("keep_results", on)
-        self.count_results()
-        self.fit()
-
-    def count_results(self) -> None:
-        """The same file has the checksums, which are always kept."""
-        self.results_size.setText(f"{file_size(records.size())} on this computer")
-        self.results_note.setText(
-            "The results stay when the program closes." if self.keep.isChecked() else
-            "The results are deleted when the program closes. Only the checksums stay, because "
-            "Verify Files needs them.")
-
-    def count_pictures(self) -> None:
-        sizes = [path.stat().st_size for path in saved_art()]
-        self.pictures_button.setEnabled(bool(sizes))
-        self.pictures_note.setText(
-            f"{plural(len(sizes), 'picture')} from GameTDB, {file_size(sum(sizes))}. You can "
-            "download them again." if sizes else "No covers or discs from GameTDB are saved.")
-
-    def delete_pictures(self) -> None:
-        delete_art()  # at once, like the choices above
-        self.count_pictures()
-        self.fit()
 
 
 class AboutDialog(Dialog):
@@ -673,7 +444,7 @@ class Window(QMainWindow):
         self.pages.addWidget(body)
 
         # The progress is only there while something runs.
-        self.progress = QProgressBar()
+        self.progress = ProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFormat("")
         self.idle = QLabel()
@@ -707,13 +478,18 @@ class Window(QMainWindow):
 
     def use_theme(self) -> None:
         """The colors of the settings. The icons are drawn again with them."""
-        colors = apply_theme(self.app, self.settings["theme"])
+        themes.apply(self.app, self.settings["color"], self.settings["theme"])
+        accent = themes.color("accent").name()
+        for row in range(len(self.dumps)):
+            self.update_status(row, False)
+        for dialog in self.findChildren(LibraryDialog):
+            dialog.show_colors()
         for tool, name in self.tools:
-            tool.setIcon(icon(name, colors["accent"]))
+            tool.setIcon(icon(name, accent))
         for widget, name in ((self.import_button, "card"), (self.open_button, "folder"),
                              (self.library_button, "library")):
-            widget.picture.setPixmap(icon(name, colors["accent"], 34).pixmap(34, 34))
-        self.search_icon.setIcon(icon("search", colors["muted"]))
+            widget.picture.setPixmap(icon(name, accent, 34).pixmap(34, 34))
+        self.search_icon.setIcon(icon("search", themes.color("muted").name()))
 
     #################
     # Opening dumps #
@@ -916,7 +692,7 @@ class Window(QMainWindow):
         item = self.table.item(row, 4)
         item.setText(text)
         item.setToolTip(text)
-        item.setForeground(QColor(STATES[state][0]))
+        item.setForeground(themes.color(state))
         if fit:
             self.columns.fit()
         game = self.table.item(row, 0)

@@ -16,12 +16,13 @@ from . import __version__
 APP = "CleanRipStudio"
 OLD_APP = "CleanRipCombiner"  # the name before version 0.6
 USER_AGENT = f"{APP}/{__version__}"
+# theme: "light", "dark", or "system". color: a name in themes.py.
 # delete_parts: "ask", "delete" or "keep" the .part files after a perfect merge.
 # library: the folder with the games, where the SD card is imported to.
 # library_view: "list" or "covers".
 # parallel_covers: how many are downloaded at the same time. 0: all of them.
 # keep_results: the Redump results stay after the program closes.
-DEFAULTS = {"theme": "system", "last_folder": "", "online": True, "delete_parts": "ask",
+DEFAULTS = {"theme": "system", "color": "blue", "last_folder": "", "online": True, "delete_parts": "ask",
             "library": "", "library_view": "list", "import_format": "iso", "keep_iso": True,
             "parallel_covers": 4, "keep_results": False}
 

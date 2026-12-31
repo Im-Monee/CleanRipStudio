@@ -120,6 +120,16 @@ your answer and reset it in Settings.
 
 The `.bca` file is not part of the ISO. Keep it if you want to submit the dump to Redump.
 
+## Color themes
+
+*File > Settings* has ten color themes for all the windows: Blue, Ocean, Forest, Honey, Sunset, Cherry,
+Dark Red, Lavender, Mocha, and Graphite. Each has a light and a dark form. *System* follows the choice
+of your computer.
+
+The colors of the results are the same in every theme: green for a match, yellow for not in Redump,
+and red for an error. All the texts have the contrast of 4.5 to 1 that the WCAG rules ask for, and a
+test checks it.
+
 ## Jobs in the background
 
 A window that is working has the button *Continue in Background*. Closing the window does the same: the

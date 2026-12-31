@@ -6,9 +6,9 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
+from . import themes
 from .home import Badge
 from .job_dialog import JobDialog
-from .steps import OK, WARN
 
 
 class JobButton(QPushButton):
@@ -35,10 +35,10 @@ class JobButton(QPushButton):
     def paintEvent(self, _event) -> None:
         p, palette = QPainter(self), self.palette()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        accent = palette.color(QPalette.ColorRole.Highlight)
+        accent = themes.color("accent")
         muted = palette.color(QPalette.ColorRole.PlaceholderText)
         busy, bar = self.dialog.busy(), self.dialog.progress
-        color = accent if busy else QColor(OK if bar.format() == "Done" else WARN)
+        color = accent if busy else themes.color("ok" if bar.format() == "Done" else "warn")
         area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         shape = QPainterPath()
         shape.addRoundedRect(area, 7, 7)

@@ -5,11 +5,12 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPalette, QPen,
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QVBoxLayout, QWidget)
 
+from . import themes
 from .dump import DiscHeader
 from .online import COVER_KINDS, find_art, saved_kind
 from .wall import Wall
@@ -55,6 +56,18 @@ def icon(name: str, color: str, size: int = 18) -> QIcon:
         p.drawEllipse(QRectF(3, 3, 18, 18))
         line((12, 8), (12, 16))
         line((8, 12), (16, 12))
+    elif name == "palette":
+        p.drawEllipse(QRectF(3, 3, 18, 18))
+        for x, y in ((8, 9.5), (12, 7.2), (16, 9.5), (8.5, 14.5)):
+            p.drawEllipse(QPointF(x, y), 0.7, 0.7)
+    elif name == "picture":
+        p.drawRoundedRect(QRectF(4.5, 2.5, 15, 19), 2, 2)
+        p.drawEllipse(QPointF(12, 12), 4.2, 4.2)
+        p.drawEllipse(QPointF(12, 12), 0.6, 0.6)
+    elif name == "globe":
+        p.drawEllipse(QRectF(3, 3, 18, 18))
+        p.drawEllipse(QRectF(8, 3, 8, 18))
+        line((3.5, 12), (20.5, 12))
     elif name == "search":
         p.drawEllipse(QRectF(4, 4, 12, 12))
         line((14.6, 14.6), (20, 20))
@@ -89,10 +102,8 @@ class Badge(QStyledItemDelegate):
         brush = index.data(Qt.ItemDataRole.ForegroundRole)
         if not text or brush is None:
             return
-        dark = option.palette.color(QPalette.ColorRole.Base).lightness() < 128
-        back = QColor(brush.color())
-        front = back.lighter(135) if dark else back.darker(130)
-        back.setAlphaF(0.22 if dark else 0.15)
+        front = brush.color()
+        back = themes.mix(front, themes.color("base"), themes.BADGE)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setFont(self.font(option.font))

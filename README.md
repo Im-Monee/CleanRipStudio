@@ -60,6 +60,7 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 | **Verify the library** | reads your files again and tells you if one went bad on the drive |
 | **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
 | **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
+| **Color themes** | ten of them, such as Cherry, Forest, Honey, and Dark Red, each with a light and a dark form |
 | **Work in the background** | close the window of a long job and it goes on. The top of the main window shows its progress. |
 | **Check ISOs** | looks up ISOs you already have in Redump without changing them |
 | **Export** | writes a smaller copy: WBFS for USB loaders or RVZ for Dolphin. The ISO stays as it is. |

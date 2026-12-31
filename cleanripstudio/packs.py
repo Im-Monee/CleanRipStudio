@@ -3,8 +3,9 @@
 The packs are ZIP files, one for each language, with the games of both consoles. Only the parts
 with the missing pictures are downloaded, and each picture is saved when it arrives, so a download
 that was stopped goes on from there. GameTDB answers only so many requests of one computer, so
-pictures that are close to each other come with one request, and the lists of files are kept. The packs have the fronts of the covers. The whole covers are only on the pages of
-the games, so the program still gets those one by one.
+pictures that are close to each other come with one request, and the lists of files are kept.
+The packs have the fronts of the covers. The whole covers are only on the pages of the games, so
+the program still gets those one by one.
 """
 
 from __future__ import annotations
