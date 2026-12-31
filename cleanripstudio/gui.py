@@ -7,13 +7,14 @@ import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
                            QKeySequence, QPalette)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
-                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+                               QProgressBar, QPushButton, QStackedWidget, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, card, config, diagnose, records
 from .art import GameArt, LogoView
@@ -22,6 +23,7 @@ from .diagnose_dialog import DiagnoseDialog
 from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, part_number,
                    plural, scan)
 from .export_dialog import ExportDialog
+from .home import ROW, SMALL_COVER, Badge, SmallCovers, StartButton, icon
 from .import_dialog import ImportDialog
 from .job_dialog import tool_allowed
 from .library import Game, open_game
@@ -52,7 +54,8 @@ THEMES = {
 }
 
 
-def apply_theme(app: QApplication, choice: str) -> None:
+def apply_theme(app: QApplication, choice: str) -> dict[str, str]:
+    """Use these colors in every window, and return them."""
     if choice not in THEMES:
         dark = app.styleHints().colorScheme() == Qt.ColorScheme.Dark
         choice = "dark" if dark else "light"
@@ -70,6 +73,8 @@ def apply_theme(app: QApplication, choice: str) -> None:
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(c["muted"]))
     app.setPalette(palette)
     check = (IMAGES / "check.svg").as_posix()
+    accent = QColor(c["accent"])
+    chosen = f"rgba({accent.red()}, {accent.green()}, {accent.blue()}, 40)"
     app.setStyleSheet(f"""
         QPushButton {{ background: {c['button']}; border: 1px solid {c['border']};
             border-radius: 6px; padding: 7px 14px; }}
@@ -104,6 +109,13 @@ def apply_theme(app: QApplication, choice: str) -> None:
         QTableWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
         QWidget#divider {{ background: {c['border']}; }}
         QTableWidget::item {{ padding: 4px 8px; }}
+        QTableWidget#games {{ outline: 0; selection-background-color: transparent; }}
+        QTableWidget#games::item:selected {{ background: {chosen}; color: {c['text']}; }}
+        QPushButton#tool {{ background: transparent; border-color: transparent; padding: 7px 12px; }}
+        QPushButton#tool:hover:enabled {{ background: {c['button']}; border-color: {c['border']}; }}
+        QPushButton#tool:focus {{ border-color: {c['accent']}; }}
+        QPushButton#start, QPushButton#found {{ background: {c['base']}; border-radius: 10px; }}
+        QPushButton#found {{ border: 2px solid {c['accent']}; }}
         QHeaderView::section {{ background: {c['window']}; color: {c['muted']}; border: none;
             border-bottom: 1px solid {c['border']}; padding: 7px 8px; }}
         QProgressBar {{ background: {c['base']}; border: 1px solid {c['border']};
@@ -133,6 +145,7 @@ def apply_theme(app: QApplication, choice: str) -> None:
     if app.font().family() == "Inter":
         # A new style sheet brings back the Windows font for lists, menus and messages.
         app.setFont(app.font())
+    return c
 
 
 #########################################################
@@ -265,7 +278,7 @@ class SettingsDialog(Dialog):
 
     def change_theme(self) -> None:
         self.change("theme", self.theme.currentData())
-        apply_theme(self.main.app, self.settings["theme"])
+        self.main.use_theme()
         self.fit()
 
     def change_keep(self, on: bool) -> None:
@@ -375,11 +388,12 @@ class Window(QMainWindow):
         self.cards: list[Path] = []  # connected SD cards with dumps
         self.looking = False  # for SD cards
         self.setWindowTitle("CleanRip Studio")
-        smallest_size(self, 1060, 740)
-        apply_theme(app, self.settings["theme"])
+        smallest_size(self, 1180, 780)
+        self.message = ""  # how the last start ended, until another game is selected
         self.build()
-        app.styleHints().colorSchemeChanged.connect(
-            lambda: apply_theme(app, self.settings["theme"]))
+        self.setFocus()  # no button looks chosen at the start
+        self.use_theme()
+        app.styleHints().colorSchemeChanged.connect(lambda: self.use_theme())
         self.show_dump()
         self.card_timer = QTimer(self)
         self.card_timer.setInterval(3000)
@@ -470,9 +484,15 @@ class Window(QMainWindow):
         self.menuBar().setCornerWidget(self.corner)
 
         self.table = QTableWidget(0, 5)
+        self.table.setObjectName("games")
         self.table.setHorizontalHeaderLabels(["Game", "ID", "Region", "Size", "Status"])
         self.table.verticalHeader().hide()
         fit_rows(self.table)
+        self.table.verticalHeader().setMinimumSectionSize(ROW)
+        self.table.setIconSize(SMALL_COVER)
+        self.table.setItemDelegateForColumn(4, Badge(self.table))
+        self.covers = SmallCovers(self)
+        self.covers.drawn.connect(lambda: self.show_covers())
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -485,6 +505,7 @@ class Window(QMainWindow):
 
         self.logo = LogoView(str(IMAGES / "logo.png"), LOGO_WIDTH)
         self.art = GameArt(COVER, DISC)
+        self.art.found.connect(lambda: self.load_covers())  # a cover was downloaded
         self.title, self.details = Text(style="title"), Text(style="muted")
         self.notes = Text()
         self.steps = Steps()
@@ -500,67 +521,164 @@ class Window(QMainWindow):
         self.damage_button.setToolTip("Show where this dump is damaged")
         self.repair_button = button("Repair Dump…", self.open_repair)
         self.repair_button.setToolTip("Combine this dump with another one of the same disc")
-        # The first steps, shown until a dump is open.
-        self.import_button = button("Import SD Card…", self.open_import)
-        self.open_button = button("Open CleanRip Folder…", self.open_folder)
-        self.first_steps = QWidget()
-        first = QHBoxLayout(self.first_steps)
-        first.setContentsMargins(0, 6, 0, 0)
-        first.addWidget(self.import_button)
-        first.addWidget(self.open_button)
+
+        def divider() -> QWidget:
+            line = QWidget()
+            line.setObjectName("divider")
+            line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            line.setFixedHeight(1)
+            return line
+
+        # The first page, shown until a dump is open.
+        self.import_button = StartButton("Import SD Card", "Merge, verify, and save every game "
+                                         "on the card at once.", self.open_import)
+        self.open_button = StartButton("Open Folder", "Open a CleanRip folder and choose the "
+                                       "games yourself.", self.open_folder)
+        self.library_button = StartButton("Library", "See the games you already have, with "
+                                          "covers and results.", self.open_library)
+        self.start_title = QLabel("Choose Where to Begin")
+        self.start_title.setObjectName("title")
+        first = QHBoxLayout()
+        first.setSpacing(16)
         first.addStretch()
-        links = QHBoxLayout()
-        links.addWidget(self.redump_button)
-        links.addWidget(self.folder_button)
-        links.addWidget(self.export_button)
-        links.addWidget(self.restore_button)
-        links.addStretch()
-        side = QVBoxLayout()
-        side.setSpacing(10)
-        side.addWidget(self.logo)
-        side.addWidget(self.art)
-        for widget in (self.title, self.details, self.steps):
-            side.addWidget(widget)
-        side.addWidget(self.first_steps)
-        side.addLayout(links)
-        damaged = QHBoxLayout()
-        damaged.addWidget(self.damage_button)
-        damaged.addWidget(self.repair_button)
-        damaged.addStretch()
-        side.addLayout(damaged)
-        side.addWidget(self.notes)
-        side.addStretch()
-        middle = QHBoxLayout()
-        middle.setSpacing(16)
+        for widget in (self.import_button, self.open_button, self.library_button):
+            first.addWidget(widget)
+        first.addStretch()
+        start = QWidget()
+        page = QVBoxLayout(start)
+        page.setSpacing(18)
+        page.addStretch(2)
+        page.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignHCenter)
+        page.addWidget(self.start_title, 0, Qt.AlignmentFlag.AlignHCenter)
+        page.addLayout(first)
+        page.addStretch(3)
+
+        # The bar with the most used actions and the search.
+        self.tools: list[tuple[QPushButton, str]] = []
+        bar = QHBoxLayout()
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(8)
+        for name, text, action, tip in (
+                ("card", "Import SD Card", self.open_import,
+                 "Merge, verify, and save every game on the card at once"),
+                ("folder", "Open Folder", self.open_folder,
+                 "Show the dumps in a folder and choose which ones to merge"),
+                ("library", "Library", self.open_library, "All the games in a folder"),
+                ("check", "Check ISOs", self.open_isos,
+                 "Look up finished ISOs in Redump without changing them"),
+                ("repair", "Repair Dump", self.open_repair,
+                 "Make one good ISO from two or more damaged dumps of the same disc")):
+            tool = button(f" {text}", action)  # some space after the icon
+            tool.setObjectName("tool")
+            tool.setIconSize(QSize(18, 18))
+            tool.setToolTip(tip)
+            self.tools.append((tool, name))
+            bar.addWidget(tool)
+        bar.addStretch(1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search by name or ID")
+        self.search.setAccessibleName("Search by name or ID")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(110)  # narrower on a small screen
+        self.search.setMaximumWidth(250)
+        self.search_icon = self.search.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.textChanged.connect(lambda: self.filter())
+        bar.addWidget(self.search, 100)
+        self.bar = QWidget()
+        above = QVBoxLayout(self.bar)
+        above.setContentsMargins(0, 0, 0, 0)
+        above.setSpacing(14)
+        above.addLayout(bar)
+        above.addWidget(divider())
+
+        # The list, and the selected game beside it.
+        self.count = QLabel()
+        self.count.setObjectName("muted")
+        over = QHBoxLayout()
+        over.addWidget(self.select_all)
+        over.addStretch()
+        over.addWidget(self.count)
         games = QVBoxLayout()
         games.setSpacing(8)
-        self.list_hint = Text("Check the games you want, then start with the button below.",
-                              "muted")
-        above = QHBoxLayout()
-        above.setSpacing(18)
-        above.addWidget(self.select_all)
-        above.addWidget(self.list_hint, 1)
-        games.addLayout(above)
+        games.addLayout(over)
         games.addWidget(self.table, 1)
+        side = QVBoxLayout()
+        side.setContentsMargins(0, 0, 8, 0)
+        side.setSpacing(11)
+        side.addWidget(self.art, 0, Qt.AlignmentFlag.AlignHCenter)
+        for widget in (self.title, self.details, divider(), self.steps, self.notes):
+            side.addWidget(widget)
+        side.addStretch()
+        self.actions = QWidget()
+        rows = QVBoxLayout(self.actions)
+        rows.setContentsMargins(0, 0, 8, 0)
+        rows.setSpacing(8)
+        rows.addWidget(divider())
+        rows.addSpacing(3)
+        self.links = (self.export_button, self.restore_button, self.folder_button,
+                      self.redump_button)
+        for widgets in (self.links, (self.damage_button, self.repair_button)):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            for widget in widgets:
+                row.addWidget(widget)
+            row.addStretch()
+            rows.addLayout(row)
+        self.panel = QFrame()
+        self.panel.setObjectName("card")
+        column = QVBoxLayout(self.panel)
+        column.setContentsMargins(20, 18, 12, 18)
+        column.setSpacing(11)
+        column.addWidget(side_panel(side, 404), 1)
+        column.addWidget(self.actions)
+        body = QWidget()
+        middle = QHBoxLayout(body)
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(16)
         middle.addLayout(games, 1)
-        middle.addWidget(side_panel(side, 410))
+        middle.addWidget(self.panel)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(start)
+        self.pages.addWidget(body)
 
+        # The progress is only there while something runs.
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFormat("")
+        self.idle = QLabel()
+        self.idle.setObjectName("muted")
         self.merge_button = button("Merge and Verify", self.toggle_merge, primary=True)
+        self.merge_button.setMinimumSize(190, 38)
+        self.foot = QWidget()
+        below = QVBoxLayout(self.foot)
+        below.setContentsMargins(0, 0, 0, 0)
+        below.setSpacing(14)
+        below.addWidget(divider())
         bottom = QHBoxLayout()
-        bottom.setSpacing(10)
+        bottom.setSpacing(12)
         bottom.addWidget(self.progress, 1)
+        bottom.addWidget(self.idle, 1)
         bottom.addWidget(self.merge_button)
+        below.addLayout(bottom)
 
         root = QWidget()
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setContentsMargins(18, 14, 18, 16)
         layout.setSpacing(14)
-        layout.addLayout(middle, 1)
-        layout.addLayout(bottom)
+        layout.addWidget(self.bar)
+        layout.addWidget(self.pages, 1)
+        layout.addWidget(self.foot)
         self.setCentralWidget(root)
+
+    def use_theme(self) -> None:
+        """The colors of the settings. The icons are drawn again with them."""
+        colors = apply_theme(self.app, self.settings["theme"])
+        for tool, name in self.tools:
+            tool.setIcon(icon(name, colors["accent"]))
+        for widget, name in ((self.import_button, "card"), (self.open_button, "folder"),
+                             (self.library_button, "library")):
+            widget.picture.setPixmap(icon(name, colors["accent"], 34).pixmap(34, 34))
+        self.search_icon.setIcon(icon("search", colors["muted"]))
 
     #################
     # Opening dumps #
@@ -652,19 +770,60 @@ class Window(QMainWindow):
 
     def set_dumps(self, dumps: list[Dump]) -> None:
         self.dumps, self.from_library = dumps, set()
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.setRowCount(len(dumps))
         for row, dump in enumerate(dumps):
+            self.table.setRowHidden(row, False)
             values = (dump.title, dump.header.game_id, dump.header.region,
                       gigabytes(dump.size), "")
             for column, value in enumerate(values):
                 self.table.setItem(row, column, cell(value))
             self.update_status(row, fit=False)
         self.table.blockSignals(False)
+        self.show_covers()
+        self.load_covers()
         self.columns.fit()
         self.table.selectRow(0)
         self.show_dump()
+
+    def load_covers(self) -> None:
+        """Read the saved covers that are not in the list yet."""
+        self.covers.load([dump.header for dump in self.dumps])
+
+    def show_covers(self) -> None:
+        self.table.blockSignals(True)
+        for row, dump in enumerate(self.dumps):
+            self.table.item(row, 0).setIcon(self.covers.icon(dump.header.game_id))
+        self.table.blockSignals(False)
+        self.table.viewport().update()
+
+    def forget_pictures(self) -> None:
+        """Pictures may be new or deleted, so read the saved ones again."""
+        self.art.forget()
+        self.covers.forget()
+        self.show_covers()
+        self.load_covers()
+
+    def filter(self) -> None:
+        """Show only the games with these words in the name or ID."""
+        words = self.search.text().casefold().split()
+        for row, dump in enumerate(self.dumps):
+            names = f"{dump.title} {dump.header.game_id}".casefold()
+            self.table.setRowHidden(row, not all(word in names for word in words))
+        rows = self.visible_rows()
+        if rows and self.table.currentRow() not in rows:
+            self.table.selectRow(rows[0])
+        elif not rows:
+            self.table.setCurrentCell(-1, -1)
+        self.show_dump()
+
+    def visible_rows(self) -> list[int]:
+        """The rows that the search did not hide."""
+        return [row for row in range(len(self.dumps)) if not self.table.isRowHidden(row)]
 
     ####################
     # Showing one dump #
@@ -687,8 +846,8 @@ class Window(QMainWindow):
 
     def check_all(self, on: bool) -> None:
         self.table.blockSignals(True)
-        for row, dump in enumerate(self.dumps):
-            if self.can_start(dump):
+        for row in self.visible_rows():
+            if self.can_start(self.dumps[row]):
                 self.set_checked(row, on)
         self.table.blockSignals(False)
         self.update_buttons()
@@ -719,6 +878,7 @@ class Window(QMainWindow):
             game.setData(Qt.ItemDataRole.CheckStateRole, None)  # no box
 
     def on_selected(self) -> None:
+        self.message = ""
         self.progress.setValue(0)
         self.progress.setFormat("")
         self.show_dump()
@@ -728,13 +888,11 @@ class Window(QMainWindow):
         self.update_buttons()
         for widget in (self.art, self.steps):
             widget.setVisible(dump is not None)
-        self.first_steps.setVisible(dump is None)
         self.show_notices()
-        self.logo.setVisible(dump is None and not self.logo.picture.isNull())
+        self.logo.setVisible(not self.logo.picture.isNull())
         if dump is None:
-            self.title.setText("Open a Dump to Begin")
-            self.details.setText("Import the SD card to merge, verify, and export every game at "
-                                 "once, or open the CleanRip folder to choose the games yourself.")
+            self.title.setText("No Games Found")
+            self.details.setText("No game in the list has this name or ID.")
             self.notes.clear()
             return
         header, info = dump.header, dump.info
@@ -815,6 +973,7 @@ class Window(QMainWindow):
         self.folder_button.setVisible(done)
         self.export_button.setVisible(done and dump.kind == "ISO" and result.iso.is_file())
         self.restore_button.setVisible(dump.kind != "ISO")
+        self.actions.setVisible(done or damaged or dump.kind != "ISO")
 
     ###########
     # Merging #
@@ -828,13 +987,14 @@ class Window(QMainWindow):
     def update_buttons(self) -> None:
         busy = self.cancel is not None
         dump, targets = self.current(), self.targets()
-        for widget in (*self.start_actions, self.card_button, self.import_button, self.open_button,
-                       self.table, self.select_all):
+        for widget in (*self.start_actions, *(tool for tool, _ in self.tools), self.card_button,
+                       self.import_button, self.open_button, self.library_button, self.table,
+                       self.select_all, self.search):
             widget.setEnabled(not busy and not self.scanning)
-        possible = sum(self.can_start(dump) for dump in self.dumps)
-        for widget in (self.select_all, self.list_hint):
-            widget.setVisible(len(self.dumps) > 1 and possible > 0)
-        self.select_all.setChecked(0 < possible == len(self.checked()))
+        possible = [row for row in self.visible_rows() if self.can_start(self.dumps[row])]
+        self.select_all.setVisible(len(self.dumps) > 1 and bool(possible))
+        self.select_all.setChecked(bool(possible) and all(
+            self.table.item(row, 0).checkState() == Qt.CheckState.Checked for row in possible))
         checking = bool(targets) and all(dump.check_only for dump in targets)
         text = "Check with Redump" if checking else "Merge and Verify"
         if len(targets) > 1:
@@ -850,9 +1010,35 @@ class Window(QMainWindow):
         self.damage_action.setEnabled(not busy and dump is not None
                                       and not diagnose.why_not(dump))
         if dump is None:
-            for widget in (self.redump_button, self.folder_button, self.export_button,
-                           self.restore_button, self.damage_button, self.repair_button):
-                widget.hide()
+            self.actions.hide()
+        self.show_texts()
+
+    def show_texts(self) -> None:
+        """The page, the line above the list, and the one beside the main button."""
+        busy, checked = self.cancel is not None or self.scanning, self.checked()
+        if self.dumps and self.pages.currentIndex() == 0:
+            self.pages.setCurrentIndex(1)
+            self.table.setFocus()
+        self.bar.setVisible(bool(self.dumps))
+        self.foot.setVisible(bool(self.dumps) or busy)
+        self.progress.setVisible(busy)
+        self.idle.setVisible(not busy)
+        rows = self.visible_rows()
+        good = sum(isinstance(result, Result) and result.redump.status == "match"
+                   for result in (self.results.get(self.key(self.dumps[row])) for row in rows))
+        number = plural(len(self.dumps), "game")
+        if len(rows) < len(self.dumps):
+            number = f"{len(rows)} of {number}"
+        self.count.setText(f"{number}  ·  {gigabytes(sum(self.dumps[row].size for row in rows))}"
+                           f"  ·  {good} in Redump")
+        if self.message:
+            self.idle.setText(self.message)
+        elif checked:
+            self.idle.setText(f"{plural(len(checked), 'game')} selected  ·  "
+                              f"{gigabytes(sum(dump.size for dump in checked))}")
+        else:
+            self.idle.setText("Check the games you want, or start with the selected one."
+                              if len(self.dumps) > 1 else "")
 
     def toggle_merge(self) -> None:
         if self.cancel:
@@ -1002,9 +1188,10 @@ class Window(QMainWindow):
             return
         good = all(status(job.outcome)[1] != "bad" and copy_status(job)[1] in ("", "ok")
                    for job in jobs) and not cancelled
-        self.progress.setValue(1000 if good else 0)
-        self.progress.setFormat("Done" if good else "Canceled" if cancelled
-                                else summary(jobs) if len(jobs) > 1 else "Failed")
+        self.progress.setValue(0)
+        self.progress.setFormat("")
+        self.message = ("Done" if good else "Canceled" if cancelled
+                        else summary(jobs) if len(jobs) > 1 else "Failed")
         self.show_dump()
         if len(jobs) > 1 or jobs[0].kind:
             SummaryDialog(self, jobs).exec()
@@ -1017,7 +1204,7 @@ class Window(QMainWindow):
 
     def show_notices(self) -> None:
         """The buttons beside the menus. The menu bar does not follow their size by itself."""
-        self.card_button.setVisible(bool(self.cards) and self.current() is not None)
+        self.card_button.setVisible(bool(self.cards) and bool(self.dumps))
         self.version_button.setVisible(bool(self.version_button.text()))
         self.corner.adjustSize()
         self.menuBar().setCornerWidget(self.corner)
@@ -1048,7 +1235,7 @@ class Window(QMainWindow):
         self.show_notices()
         for widget in (self.card_button, self.import_button):
             widget.setToolTip(f"Found: {cards[0]}" if cards else "")
-        self.import_button.setObjectName("primary" if cards else "")
+        self.import_button.setObjectName("found" if cards else "start")
         self.import_button.style().unpolish(self.import_button)
         self.import_button.style().polish(self.import_button)
 
@@ -1076,7 +1263,7 @@ class Window(QMainWindow):
                                             self.settings["library_view"]):
             self.settings.update(library=dialog.folder, library_view=dialog.view)
             self.save_settings()
-        self.art.forget()  # the library may have downloaded pictures
+        self.forget_pictures()
         self.show_dump()
         if dialog.export_result:
             ExportDialog(self, dialog.export_result, self.settings["online"]).exec()
@@ -1132,7 +1319,7 @@ class Window(QMainWindow):
 
     def open_settings(self) -> None:
         SettingsDialog(self, self.settings).exec()
-        self.art.forget()  # the pictures may be deleted
+        self.forget_pictures()
         self.show_dump()
 
     @staticmethod

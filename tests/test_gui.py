@@ -36,7 +36,7 @@ def test_missing_images_do_not_stop_the_program(app, tmp_path, monkeypatch):
     window.show()
     app.processEvents()
     assert not window.logo.isVisible()
-    assert window.title.text() == "Open a Dump to Begin"
+    assert window.start_title.isVisible() and window.import_button.isVisible()
     window.close()
 
 
@@ -80,6 +80,7 @@ def windows(app, tmp_path, sizes, monkeypatch):
     make(folder / "d", LONG)
     disc_image(folder / f"{LONG}.iso")
     main = gui.Window(app)
+    main.setMinimumSize(1180, 780)  # the screen of the tests has only 800 x 600
     main.set_dumps(dump.scan(folder / "d") * 2)
     checked = merge.run(dump.from_iso(folder / f"{LONG}.iso"), folder, online=False)
     settings = {**config.DEFAULTS, "library": str(folder), "import_format": "wbfs"}

@@ -387,3 +387,39 @@ def test_window_duplicates(tmp_path, window, sizes, monkeypatch):
     dialog.move_files([dialog.files[0][1]])
     assert "no duplicates" in dialog.title.text() and not dialog.tree.isVisible()
     dialog.close()
+
+
+# The list of the main window
+
+
+def test_search_first_page_and_small_covers(tmp_path, window, sizes, monkeypatch):
+    from cleanripstudio import online
+    assert not window.bar.isVisible() and window.import_button.isVisible()
+    monkeypatch.setattr(online, "_get", lambda *_: paper("lime", "white", "blue"))
+    make(tmp_path / "d", "First Game")
+    disc_image(tmp_path / "Other.iso", code=1)
+    dumps = dump.scan(tmp_path / "d") + [dump.from_iso(tmp_path / "Other.iso")]
+    window.set_dumps(dumps)
+    settle(window, lambda: window.covers.turn)
+    assert window.bar.isVisible() and not window.import_button.isVisible()
+    assert not window.progress.isVisible() and window.count.text().startswith("2 games")
+    assert not window.covers.icons  # nothing is downloaded by itself
+    window.art.cover.clicked.emit()
+    settle(window, lambda: window.covers.icons)
+
+    other = window.dumps[1]
+    window.search.setText("other")
+    assert window.visible_rows() == [1] and window.current() is other
+    assert window.count.text().startswith("1 of 2 games")
+    window.select_all.click()
+    assert window.checked() == [other] and "1 game selected" in window.idle.text()
+    window.search.setText("nothing like this")
+    assert window.current() is None and window.title.text() == "No Games Found"
+    assert window.checked() == [other] and not window.actions.isVisible()
+    window.app.processEvents()
+    assert clipped(window) == []
+    window.search.clear()
+    assert window.visible_rows() == [0, 1] and window.current() is window.dumps[0]
+    window.search.setText("other")
+    window.set_dumps(dumps)  # new games are never hidden by an old search
+    assert not window.search.text() and window.visible_rows() == [0, 1]

@@ -237,7 +237,7 @@ def test_window_imports(tmp_path, window, tool, monkeypatch):
     window.card_timer.stop()
     settle(window, lambda: not window.looking)
     window.on_cards([tmp_path / "sd"])
-    assert window.import_button.objectName() == "primary"
+    assert window.import_button.objectName() == "found"
 
     def run(dialog):
         assert dialog.source.text() == str(tmp_path / "sd")

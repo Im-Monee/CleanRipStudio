@@ -171,12 +171,12 @@ class Wall(QListWidget):
         threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
-    def case(header: DiscHeader, data: bytes, ratio: float) -> QImage:
+    def case(header: DiscHeader, data: bytes, ratio: float, size: QSize = COVER) -> QImage:
         with _drawing:
             image = QImage.fromData(data)
             if not image.isNull():
                 image = case_image(image, header.system == "gc").scaled(
-                    COVER * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                    size * ratio, Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation)
                 image.setDevicePixelRatio(ratio)
         return image

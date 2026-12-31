@@ -25,6 +25,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `config.py` | settings and folders |
 | `cli.py` | the numbered menu and the commands |
 | `gui.py`, `steps.py`, `art.py` | the main window, the three steps with their marks, the pictures |
+| `home.py` | parts of the main window: icons, colored results, small covers, and the first buttons |
 | `wall.py` | the wall of covers in the library |
 | `widgets.py` | what all the windows share: texts that wrap, path fields, fixed sizes |
 | `job_dialog.py` and the other `*_dialog.py` | the other windows |
