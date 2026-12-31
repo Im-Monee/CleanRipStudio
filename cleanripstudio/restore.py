@@ -48,7 +48,7 @@ def restore(game: Game, target: Path, progress: Progress = lambda stage, value: 
     temp = target.with_name(f"{target.stem}.partial.iso")
     try:
         if game.kind == "ISO":
-            raise DumpError("This file is an ISO already.")
+            raise DumpError("This file is already an ISO.")
         if not game.path.is_file() or file_stamp(game.path) != game.stamp:
             raise DumpError(f"{game.path.name} was moved or changed. Choose it again.")
         if target.exists() and not overwrite:
