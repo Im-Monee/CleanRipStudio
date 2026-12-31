@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap, QTextOpti
 from PySide6.QtWidgets import (QAbstractItemView, QListView, QListWidget, QListWidgetItem,
                                QStyle, QStyledItemDelegate, QWidget)
 
-from .art import arrow_place, case_image, draw_empty
+from .art import arrow_place, case_image, downloads, draw_empty
 from .dump import DiscHeader
 from .library import Game
 from .online import COVER_KINDS, find_art
@@ -106,6 +106,7 @@ class Wall(QListWidget):
         self.states: dict[str, str] = {}  # without a picture: "offer", "loading" or "missing"
         self.turn = 0  # a newer one stops the thread that reads the saved covers
         self.queue: deque[DiscHeader] = deque()
+        self.asked: set[str] = set()  # the downloads that this wall started
         self.workers, self.lock = 0, threading.Lock()
         self.done = self.total = self.failed = 0  # of the downloads since the last pause
         self.hovered = -1  # the row with the mouse on its arrow
@@ -127,6 +128,7 @@ class Wall(QListWidget):
         self.setAccessibleName("Covers")
         self.drawn.connect(self.on_drawn)
         self.arrived.connect(self.on_arrived)
+        downloads.finished.connect(self.on_finished)
 
     def show_games(self, games: list[Game]) -> None:
         self.blockSignals(True)
@@ -189,7 +191,8 @@ class Wall(QListWidget):
         if not image.isNull():
             self.show_picture(game_id, image)
         elif self.states.get(game_id) != "loading":
-            self.set_state(game_id, "offer" if self.online else "missing")
+            self.set_state(game_id, "loading" if (game_id, "cover") in downloads.active
+                           else "offer" if self.online else "missing")
         self.changed.emit(game_id)
 
     #############
@@ -205,14 +208,21 @@ class Wall(QListWidget):
     def downloading(self) -> bool:
         return self.done < self.total
 
-    def download(self, games: list[Game]) -> None:
-        """Get these covers. Each one appears as soon as it is here."""
+    def download(self, games: list[Game], better: bool = False) -> None:
+        """Get these covers. Each one appears as soon as it is here.
+
+        With better, also if the front of the cover is here, but not all of it.
+        """
         if not self.downloading:
             self.done = self.total = self.failed = 0
         for game in games:
             game_id = game.header.game_id
-            if game_id in self.pictures or self.states.get(game_id) in ("loading", "missing"):
+            if (game_id in self.pictures and not better
+                    or self.states.get(game_id) in ("loading", "missing")
+                    or (game_id, "cover") in downloads.active):
                 continue
+            downloads.active.add((game_id, "cover"))
+            self.asked.add(game_id)
             self.set_state(game_id, "loading")
             self.total += 1
             with self.lock:
@@ -240,20 +250,30 @@ class Wall(QListWidget):
                 data = find_art(header, COVER_KINDS, strict=True)
             except OSError:
                 state = "offer"  # the internet failed, so it can be tried again
+            image = self.case(header, data, ratio)
             try:
-                self.arrived.emit(header.game_id, self.case(header, data, ratio), state)
+                downloads.arrived.emit(header.game_id, "cover", "ready" if data else state)
+                self.arrived.emit(header.game_id, image, state)
             except RuntimeError:
                 return  # the window was closed
 
     def on_arrived(self, game_id: str, image: QImage, state: str) -> None:
         self.done += 1
+        self.asked.discard(game_id)
         if image.isNull():
             self.failed += state == "offer"
-            self.set_state(game_id, state)
+            self.set_state(game_id, "" if game_id in self.pictures else state)
         else:
             self.show_picture(game_id, image)
         self.counted.emit()
         self.changed.emit(game_id)
+
+    def on_finished(self, game_id: str, slot: str) -> None:
+        """Another window downloaded this cover."""
+        if slot == "cover" and game_id in self.states and game_id not in self.asked:
+            self.pictures.pop(game_id, None)
+            self.states.pop(game_id)
+            self.load()
 
     def stop(self) -> None:
         """Forget the covers that wait. Those that already started still arrive."""
@@ -262,7 +282,9 @@ class Wall(QListWidget):
             self.queue.clear()
         self.total -= len(waiting)
         for game_id in waiting:
-            self.set_state(game_id, "offer")
+            self.asked.discard(game_id)
+            downloads.active.discard((game_id, "cover"))
+            self.set_state(game_id, "" if game_id in self.pictures else "offer")
             self.changed.emit(game_id)
         self.counted.emit()
 

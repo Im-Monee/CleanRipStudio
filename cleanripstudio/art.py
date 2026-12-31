@@ -4,13 +4,13 @@ import functools
 import math
 import threading
 
-from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from .dump import DiscHeader
-from .online import COVER_KINDS, DISC_KINDS, find_art
+from .online import COVER_KINDS, DISC_KINDS, find_art, saved_kind
 
 #####################
 # Colors and timing #
@@ -239,12 +239,11 @@ def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active:
                    "No disc art" if disc else "No cover found")
 
 
-def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool) -> None:
-    """An arrow to a tray, in a circle that lights up under the mouse."""
-    area = _place(rect, disc)
-    center, radius = arrow_place(rect, disc)
+def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
+                solid: float = 0) -> None:
+    """solid is for an arrow on a picture, which needs a background."""
     p.setPen(QPen(ACCENT, 1.5))
-    p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16))
+    p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16) if not solid else _alpha(QColor("white"), solid))
     p.drawEllipse(center, radius, radius)
     pen = QPen(QColor("white") if active else ACCENT, radius * 0.13)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -257,6 +256,13 @@ def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc
     line((0, -0.5), (0, 0.2))
     line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
     line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
+
+
+def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool) -> None:
+    """An arrow to a tray, in a circle that lights up under the mouse."""
+    area = _place(rect, disc)
+    center, radius = arrow_place(rect, disc)
+    _draw_arrow(p, center, radius, active)
     p.setPen(palette.color(QPalette.ColorRole.WindowText if active
                            else QPalette.ColorRole.PlaceholderText))
     top = center.y() + radius + (4 if disc else 12)
@@ -342,13 +348,14 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
 class ArtView(QWidget):
     """Shows one picture. States: "offer", "loading", "ready" or "missing"."""
 
-    clicked = Signal()  # only in the state "offer"
+    clicked = Signal()  # only if there is an arrow
 
     def __init__(self, width: int, height: int, disc: bool = False):
         super().__init__()
         self.setFixedSize(width, height)
         self.disc = disc
         self.state = "missing"
+        self.better = False  # a small arrow offers the whole cover
         self.pixmap = QPixmap()
         self.clock = QElapsedTimer()
         self.clock.start()
@@ -357,7 +364,7 @@ class ArtView(QWidget):
         self.timer.timeout.connect(self.tick)
 
     def _set(self, state: str) -> None:
-        self.state = state
+        self.state, self.better = state, False
         self.clock.restart()
         offer = state == "offer"
         name = "Download the disc" if self.disc else "Download the cover"
@@ -396,6 +403,15 @@ class ArtView(QWidget):
         else:
             self.show_picture(case_picture(image, system == "gc"))
 
+    def offer_better(self, on: bool) -> None:
+        """This is only the front of the cover, and the site may have all of it."""
+        self.better = on and self.state == "ready"
+        if self.better:
+            self.setAccessibleName("Download the whole cover")
+            self.setToolTip("Download the whole cover from GameTDB")
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
     def show_missing(self) -> None:
         self._set("missing")
 
@@ -403,13 +419,13 @@ class ArtView(QWidget):
         self._set("offer")
 
     def mouseReleaseEvent(self, event) -> None:
-        if (self.state == "offer" and event.button() == Qt.MouseButton.LeftButton
+        if ((self.state == "offer" or self.better) and event.button() == Qt.MouseButton.LeftButton
                 and self.rect().contains(event.position().toPoint())):
             self.clicked.emit()
 
     def keyPressEvent(self, event) -> None:
-        if self.state == "offer" and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return,
-                                                     Qt.Key.Key_Enter):
+        if (self.state == "offer" or self.better) and event.key() in (
+                Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.clicked.emit()
         else:
             super().keyPressEvent(event)
@@ -434,59 +450,106 @@ class ArtView(QWidget):
             size = self.pixmap.deviceIndependentSize()
             p.drawPixmap(QPointF((self.width() - size.width()) / 2,
                                  (self.height() - size.height()) / 2), self.pixmap)
+            if self.better:
+                center = QPointF(self.width() - 28, self.height() - 30)
+                _draw_arrow(p, center, 15, self.underMouse() or self.hasFocus(), 0.85)
             return
         draw_empty(p, QRectF(self.rect()), self.palette(), self.state,
                    self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc)
 
 
+class Downloads(QObject):
+    """The pictures that are being downloaded, whichever window asked for them."""
+
+    arrived = Signal(str, str, str)  # game ID, "cover" or "disc", "ready", "missing" or "offer"
+    finished = Signal(str, str)  # the same, after active and missing are up to date
+
+    def __init__(self):
+        super().__init__()
+        self.active: set[tuple[str, str]] = set()
+        self.missing: set[tuple[str, str]] = set()  # GameTDB does not have them
+        self.arrived.connect(self.on_arrived)
+
+    def on_arrived(self, game_id: str, slot: str, state: str) -> None:
+        self.active.discard((game_id, slot))
+        if state == "missing":
+            self.missing.add((game_id, slot))
+        self.finished.emit(game_id, slot)
+
+
+downloads = Downloads()
+
+
 class GameArt(QWidget):
     """The cover and the disc of a game. Only what the user asks for is downloaded."""
-
-    found = Signal(tuple, str, bytes)  # request, "cover" or "disc", b"" if none
 
     def __init__(self, cover: tuple[int, int], disc: tuple[int, int]):
         super().__init__()
         self.header = DiscHeader()
-        self.request: tuple = ()
+        self.online = False
         self.cover, self.disc = ArtView(*cover), ArtView(*disc, disc=True)
         self.slots = {"cover": (self.cover, COVER_KINDS), "disc": (self.disc, DISC_KINDS)}
+        self.kinds = {"cover": "", "disc": ""}  # of the pictures that are shown
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         for slot, (view, _) in self.slots.items():
             row.addWidget(view)
             view.clicked.connect(lambda slot=slot: self.download(slot))
         self.setFixedHeight(cover[1])
-        self.found.connect(self.on_found)
+        downloads.finished.connect(self.on_finished)
 
     def show_game(self, header: DiscHeader, online: bool) -> None:
         """Show the saved pictures. The others can be downloaded, if the internet is allowed."""
-        request = (header.game_id, header.system, online)
-        if request == self.request:
+        same = (header.game_id, header.system) == (self.header.game_id, self.header.system)
+        if same and online == self.online:
             return
-        self.header, self.request = header, request
-        for slot in self.slots:
-            self.show_saved(slot)
+        self.header, self.online = header, online
+        if same:
+            self.refresh()
+        else:
+            for slot in self.slots:
+                self.show_saved(slot)
 
     def show_saved(self, slot: str) -> None:
         view, kinds = self.slots[slot]
-        if data := find_art(self.header, kinds, False):
-            view.show_data(data, self.header.system)
-        elif self.request[2]:
+        key = self.header.game_id, slot
+        kind = self.kinds[slot] = saved_kind(self.header, kinds)
+        if key in downloads.active:
+            if view.state != "loading":
+                view.load()
+        elif kind:
+            view.show_data(find_art(self.header, kinds, False), self.header.system)
+            view.offer_better(kind == "front" and self.online and key not in downloads.missing)
+        elif self.online and key not in downloads.missing:
             view.show_offer()
         else:
             view.show_missing()
 
-    def forget(self) -> None:
-        """Look for the saved pictures again the next time."""
-        self.request = ()
+    def refresh(self) -> None:
+        """Pictures may be new or deleted. One that is still the same does not move."""
+        for slot, (view, kinds) in self.slots.items():
+            kind = saved_kind(self.header, kinds)
+            if view.state != "ready" or kind != self.kinds[slot] or kind == "front":
+                self.show_saved(slot)
 
     def download(self, slot: str) -> None:
-        view, kinds = self.slots[slot]
-        view.load()
-        header, request = self.header, self.request
-        threading.Thread(target=lambda: self.found.emit(request, slot, find_art(header, kinds)),
-                         daemon=True).start()
+        """Goes on if another game is shown."""
+        header, kinds = self.header, self.slots[slot][1]
+        downloads.active.add((header.game_id, slot))
+        self.show_saved(slot)
 
-    def on_found(self, request: tuple, slot: str, data: bytes) -> None:
-        if request == self.request:
-            self.slots[slot][0].show_data(data, request[1])
+        def work() -> None:
+            try:
+                find_art(header, kinds, strict=True)
+                state = "ready" if saved_kind(header, kinds) not in ("", "front") else "missing"
+            except OSError:
+                state = "offer"  # the internet failed, so it can be tried again
+            try:
+                downloads.arrived.emit(header.game_id, slot, state)
+            except RuntimeError:
+                pass  # the program was closed
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_finished(self, game_id: str, slot: str) -> None:
+        if game_id == self.header.game_id:
+            self.show_saved(slot)

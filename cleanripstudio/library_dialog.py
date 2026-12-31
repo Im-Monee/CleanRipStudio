@@ -129,7 +129,7 @@ class LibraryDialog(JobDialog):
         self.art = GameArt(COVER, DISC)
         # The wall downloads the covers, so that both show the same.
         self.art.cover.clicked.disconnect()
-        self.art.cover.clicked.connect(lambda: self.wall.download([self.current()]))
+        self.art.cover.clicked.connect(lambda: self.wall.download([self.current()], True))
         self.title, self.details = Text(style="title"), Text(style="muted")
         self.details_button = QPushButton("Game Details…")
         self.details_button.setToolTip("Year, developer, genre, players, and story")
@@ -168,9 +168,12 @@ class LibraryDialog(JobDialog):
         self.show_view(self.view)
         self.load()
 
-    def closeEvent(self, event) -> None:
+    def busy(self) -> bool:
+        return super().busy() or self.wall.downloading
+
+    def stop(self) -> None:
+        super().stop()
         self.wall.stop()
-        super().closeEvent(event)
 
     def fit(self) -> None:
         fix_size(self, self.WIDTH, self.HEIGHT)
@@ -210,7 +213,7 @@ class LibraryDialog(JobDialog):
         if state == "loading":
             if self.art.cover.state != "loading":
                 self.art.cover.load()
-        elif state == "missing":
+        elif state == "missing" and self.art.cover.state != "missing":
             self.art.cover.show_missing()
         elif self.art.cover.state != "ready":
             self.art.show_saved("cover")
@@ -226,6 +229,7 @@ class LibraryDialog(JobDialog):
             else:
                 text = "Done"
             self.progress.setFormat(text)
+            self.changed.emit()
         self.refresh()
 
     def choose_folder(self) -> None:
@@ -382,7 +386,7 @@ class LibraryDialog(JobDialog):
     def open_details(self) -> None:
         if game := self.current():
             DetailsDialog(self, game, self.online).exec()
-            self.art.forget()  # its pictures may be new
+            self.art.refresh()  # its pictures may be new
             if self.wall.states.get(game.header.game_id) == "missing":
                 self.wall.states.pop(game.header.game_id)
             self.show_game()

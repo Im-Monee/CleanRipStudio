@@ -8,8 +8,8 @@ import threading
 from pathlib import Path
 from threading import Event
 
-from . import (__version__, card, config, details, diagnose, duplicates, export, library, records,
-               region, repair, restore)
+from . import (__version__, card, config, details, diagnose, duplicates, export, library, packs,
+               records, region, repair, restore)
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
 from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, plural, scan,
                    scan_isos)
@@ -23,7 +23,8 @@ from .online import RELEASE_PAGE, newer_version
 
 STAGES = {"merge": "Writing", "verify": "Verifying", "redump": "Checking Redump",
           "export": "Exporting", "recheck": "Verifying", "decrypt": "Decrypting",
-          "diagnose": "Examining", "compare": "Comparing", "restore": "Restoring"}
+          "diagnose": "Examining", "compare": "Comparing", "restore": "Restoring",
+          "packs": "Reading", "pictures": "Pictures"}
 RESULTS = {"match": "match", "no-match": "no_match", "not-checked": "unavailable",
            "damaged": "damaged"}  # for scripts, and the key of library.STATUS
 MARKS = {"ok": "OK", "warn": "??", "bad": "!!", "todo": "--"}
@@ -561,6 +562,27 @@ def show_details(game: library.Game, settings: dict, assume_yes: bool = False) -
     return True
 
 
+def get_pictures(system: str, settings: dict, assume_yes: bool = False) -> bool:
+    """Download every cover and disc of GameTDB for a console. The window shows them."""
+    if not settings["online"]:
+        raise DumpError("The pictures come from GameTDB, but internet access is off.")
+    print("Looking at what is missing here...")
+    try:
+        plan = packs.look(system, print_progress)
+        print(f"\n{plan.describe()}")
+        if not plan.pictures:
+            return True
+        if not assume_yes and not ask_yes_no("Download them? You can stop with Ctrl+C and go on "
+                                             "later."):
+            return False
+        saved = packs.download(plan, print_progress)
+    except KeyboardInterrupt:
+        print("\nStopped. The pictures that arrived stay here.")
+        return False
+    print(f"\n{packs.result(saved, plan)}")
+    return saved == len(plan.pictures)
+
+
 def show_duplicates(folder: Path, ask: bool = True) -> None:
     """List the games with more than one copy, and offer to delete some of the files."""
     groups = duplicates.find(library.scan(folder))
@@ -834,9 +856,10 @@ def menu(settings: dict) -> int:
               f"12. Reset saved choices (delete parts: {settings['delete_parts']})\n"
               f"13. Keep the Redump results after the program closes: "
               f"{'on' if settings['keep_results'] else 'off'} ({file_size(records.size())})\n"
+              f"14. Download all the covers and discs of GameTDB\n"
               f"0. Exit")
         try:
-            choice = ask_number(13)
+            choice = ask_number(14)
             if choice == 0:
                 return 0
             if choice == 1:
@@ -868,6 +891,10 @@ def menu(settings: dict) -> int:
                 settings["online"] = not settings["online"]
             elif choice == 12:
                 settings["delete_parts"] = "ask"
+            elif choice == 14:
+                print("1. Wii\n2. GameCube\n0. Back")
+                if number := ask_number(2):
+                    get_pictures(("wii", "gc")[number - 1], settings)
             else:
                 records.keep_results(not settings["keep_results"])
                 settings["keep_results"] = not settings["keep_results"]
@@ -933,6 +960,9 @@ def main(argv: list[str]) -> int:
     about = commands.add_parser("details", help="show year, developer, genre, players, and story")
     about.add_argument("file", type=Path)
     about.add_argument("-y", "--yes", action="store_true", help="do not ask to download them")
+    every = commands.add_parser("pictures", help="download every cover and disc of GameTDB")
+    every.add_argument("console", choices=list(packs.CONSOLES), type=str.lower)
+    every.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
     damage = commands.add_parser("diagnose", help="find where a Wii dump is damaged")
     damage.add_argument("path", type=Path, nargs="+", help="folder of the dump, parts, or ISO")
     damage.add_argument("-o", "--output", help="folder for the temporary file")
@@ -947,7 +977,7 @@ def main(argv: list[str]) -> int:
         command.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
         command.add_argument("--overwrite", action="store_true", help="with -y, replace the file")
     for command in (merge, check, smaller, change, whole, games, damage, fix, back,
-                    about):
+                    about, every):
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
     settings = config.load()
@@ -969,6 +999,8 @@ def main(argv: list[str]) -> int:
                                     args.format, not args.no_iso, settings, args.yes) else 1
         if args.command == "details":
             return 0 if show_details(library.open_game(args.file), settings, args.yes) else 1
+        if args.command == "pictures":
+            return 0 if get_pictures(args.console, settings, args.yes) else 1
         if args.command == "library" and args.duplicates:
             show_duplicates(args.folder, ask=False)
             return 0

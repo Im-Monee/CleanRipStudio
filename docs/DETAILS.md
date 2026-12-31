@@ -69,6 +69,19 @@ The arrow on a game downloads its cover, and *Get Missing Covers* downloads all 
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
 time to all at once. If GameTDB refuses some, their arrows come back, and you can try again.
 
+### All the covers and discs
+
+*File > Settings* has a button for Wii and one for GameCube. They download every cover and disc of
+that console from the packs that GameTDB offers. The window shows the size before it starts: about
+500 MB for Wii and 250 MB for GameCube.
+
+* Pictures that are already here are kept. You can stop at any time. The next time, only the
+  missing pictures are downloaded.
+* The packs have the front of each cover, in a smaller size. A small arrow on such a cover downloads
+  the whole one.
+* GameTDB sends only so many files to one computer. If it stops, the program says so, and you can go
+  on later.
+
 In the main window, a game from the library can be checked with Redump. An ISO can also be exported,
 and the other formats can be restored to an ISO.
 
@@ -106,6 +119,14 @@ If the ISO matches both dumpinfo and Redump, the program offers to delete the pa
 your answer and reset it in Settings.
 
 The `.bca` file is not part of the ISO. Keep it if you want to submit the dump to Redump.
+
+## Jobs in the background
+
+A window that is working has the button *Continue in Background*. Closing the window does the same: the
+job goes on, and the top of the main window shows its name and progress. Click it to open the window
+again. A job that ended stays there until you open it.
+
+If you close the program while something is working, it asks first. Unfinished files are deleted.
 
 ## Several games
 
@@ -170,6 +191,7 @@ On Windows, use `CleanRipStudio-cli.exe`; on Linux, `./start-linux.sh`:
     ./start-linux.sh library ~/Games --search mario --console wii --region europe --result match
     ./start-linux.sh library ~/Games --duplicates
     ./start-linux.sh details ~/Games/GAME.iso -y
+    ./start-linux.sh pictures wii -y
     ./start-linux.sh list /media/sd
     ./start-linux.sh merge /media/sd -o ~/ISOs -y
     ./start-linux.sh check ~/ISOs
@@ -188,7 +210,8 @@ For `library --verify`, it means that every file is intact. For `repair`, it mea
 ## Internet
 
 Covers and disc pictures come from GameTDB. They are downloaded only when you click the arrow in
-their place or *Get Missing Covers*, and only the game ID is sent. *File > Settings* can
+their place or *Get Missing Covers*, and only the game ID is sent. The packs with all of them are
+downloaded only from *File > Settings*. *File > Settings* can
 delete all these pictures. The details of the games are one file for all of them, downloaded only
 when you ask. The Redump list comes from redump.info. At start, the program asks GitHub for the number of the latest version. You can turn
 all of this off with *Allow internet access* in *File > Settings*.

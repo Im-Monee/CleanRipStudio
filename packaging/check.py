@@ -18,7 +18,10 @@ def check_export() -> None:
     assert version.stdout.strip() == VERSION, version.stdout
     with tempfile.TemporaryDirectory() as folder:
         iso = Path(folder) / "Example.iso"
-        with iso.open("wb") as file:
+        if WINDOWS:  # the empty part of the disc then takes no space on the drive
+            iso.touch()
+            subprocess.run(["fsutil", "sparse", "setflag", str(iso)], capture_output=True)
+        with iso.open("r+b" if iso.exists() else "wb") as file:
             file.write(b"GXXE01".ljust(0x1C, b"\0") + b"\xc2\x33\x9f\x3d" + b"Example Game")
             file.truncate(GAMECUBE)
         # This downloads nodtool, writes the copy and reads it back.

@@ -15,7 +15,8 @@ from .widgets import Dialog
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
           "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
           "merge": "Writing", "restore": "Restoring",
-          "details": "Downloading details"}
+          "details": "Downloading details", "export": "Exporting",
+          "packs": "Reading the lists", "pictures": "Downloading pictures"}
 
 
 ##########################
@@ -39,7 +40,12 @@ def tool_allowed(parent: QWidget, online: bool) -> bool:
 ##############
 
 class JobDialog(Dialog):
+    """If it is closed while it works, the job goes on and the main window shows its progress."""
+
+    labels: dict[str, str] = {}  # for a window with other words than LABELS
+
     progressed = Signal(str, float)
+    changed = Signal()  # the progress, or the job ended
     ended = Signal(object)  # what the work returned, or an exception
 
     def __init__(self, parent: QWidget | None, name: str, description: str, action: str):
@@ -80,9 +86,28 @@ class JobDialog(Dialog):
     # Working #
     ###########
 
+    def busy(self) -> bool:
+        """True if there is something that goes on when the window is closed."""
+        return self.cancel is not None
+
+    def keeper(self) -> QWidget | None:
+        """The main window, which keeps this one while it works in the background."""
+        window = self.parentWidget()
+        while window is not None and not hasattr(window, "background"):
+            window = window.parentWidget()
+        return window
+
+    def stop(self) -> None:
+        if self.cancel:
+            self.cancel.set()
+
     def refresh(self) -> None:
         busy = self.cancel is not None
-        self.close_button.setEnabled(not busy)
+        kept = self.busy() and self.keeper() is not None
+        self.close_button.setText("Continue in Background" if kept else "Close")
+        self.close_button.setToolTip("Close this window. The main window shows the progress."
+                                     if kept else "")
+        self.close_button.setEnabled(kept or not busy)
         self.start_button.setText("Cancel" if busy else self.action)
         self.start_button.setEnabled(True)
 
@@ -107,9 +132,10 @@ class JobDialog(Dialog):
 
     def on_progress(self, stage: str, value: float) -> None:
         self.progress.setValue(int(value * 1000))
-        label = self.prefix + LABELS[stage]
+        label = self.prefix + (self.labels.get(stage) or LABELS[stage])
         self.progress.setFormat(label if stage in ("download", "redump", "details")
                                 else f"{label}  {value:.0%}")
+        self.changed.emit()
 
     def _on_ended(self, outcome: object) -> None:
         self.cancel = None
@@ -119,6 +145,7 @@ class JobDialog(Dialog):
                                 else "Failed" if failed else "Done")
         self.refresh()
         self.on_done(outcome)
+        self.changed.emit()
         if self.closing:
             self.close()
 
@@ -130,7 +157,12 @@ class JobDialog(Dialog):
         self.close()
 
     def closeEvent(self, event) -> None:
-        if self.cancel:
+        keeper = self.keeper()
+        if self.busy() and keeper is not None:
+            event.accept()
+            self.done(0)
+            keeper.background.add(self)
+        elif self.cancel:
             # Let the job stop and delete its unfinished file first.
             self.closing = True
             self.cancel.set()

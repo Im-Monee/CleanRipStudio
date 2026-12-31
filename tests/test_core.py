@@ -1,4 +1,5 @@
 import hashlib
+import sys
 import zlib
 
 import pytest
@@ -16,6 +17,10 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "config_file", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(records, "_session", {})
     monkeypatch.setattr(online, "_get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
+    monkeypatch.setattr(online, "_open_range", lambda *a: (_ for _ in ()).throw(OSError("offline")))
+    if art := sys.modules.get("cleanripstudio.art"):
+        art.downloads.active.clear()
+        art.downloads.missing.clear()
 
 
 def make(folder, name="Super Mario Galaxy 2 (Europe) (En,Fr,De,Es,It)", sums=True,

@@ -14,6 +14,7 @@ import platform
 import re
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
@@ -93,7 +94,16 @@ def tool_ready() -> bool:
         return False
 
 
+_lock = threading.Lock()
+
+
 def download_tool() -> None:
+    with _lock:  # two jobs can need it at the same time
+        if not tool_ready():
+            _download_tool()
+
+
+def _download_tool() -> None:
     name, expected = _tool()
     try:
         data = _get(TOOL_URL.format(name=name), 60)

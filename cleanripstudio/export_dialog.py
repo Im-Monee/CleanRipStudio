@@ -2,24 +2,20 @@
 
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-                               QMessageBox, QProgressBar, QPushButton, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QLabel, QMessageBox,
+                               QPushButton, QWidget)
 
 from . import export
 from .dump import gigabytes
+from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
-from .widgets import Dialog, PathField, Text
-
-LABELS = {"download": "Downloading nodtool", "export": "Exporting", "verify": "Verifying"}
+from .widgets import PathField, Text
 
 
-class ExportDialog(Dialog):
-    progressed = Signal(str, float)
-    finished_job = Signal(object)  # Export or exception
+class ExportDialog(JobDialog):
+    labels = {"verify": "Verifying"}
 
     def __init__(self, parent: QWidget | None, result: Result, online: bool):
         super().__init__(parent, "Export",
@@ -27,12 +23,8 @@ class ExportDialog(Dialog):
                          "whole game is read back from the copy and compared with the ISO, which "
                          "stays as it is."
                          + ("" if result.redump.status == "match"
-                            else " Redump has not confirmed this ISO."))
+                            else " Redump has not confirmed this ISO."), "Export")
         self.result, self.online = result, online
-        self.cancel: threading.Event | None = None
-        self.closing = False
-        self.progressed.connect(self.on_progress)
-        self.finished_job.connect(self.on_finished)
 
         source, self.target = PathField(str(result.iso)), PathField()
         self.format = QComboBox()
@@ -52,22 +44,9 @@ class ExportDialog(Dialog):
         grid.addWidget(self.target_button, 3, 2)
 
         self.message = Text()
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 1000)
-        self.progress.setFormat("")
-        self.export_button = QPushButton("Export")
-        self.export_button.setObjectName("primary")
-        self.export_button.clicked.connect(lambda: self.toggle())
-        self.close_button = QPushButton("Close")
-        self.close_button.clicked.connect(lambda: self.close())
-        bottom = QHBoxLayout()
-        bottom.setSpacing(10)
-        bottom.addWidget(self.progress, 1)
-        bottom.addWidget(self.close_button)
-        bottom.addWidget(self.export_button)
         self.column.addLayout(grid)
         self.column.addWidget(self.message)
-        self.column.addLayout(bottom)
+        self.column.addLayout(self.bottom)
         self.on_format()
 
     ############
@@ -83,7 +62,7 @@ class ExportDialog(Dialog):
         self.show_message("")
 
     def choose_target(self) -> None:
-        # Replacing a file is asked in toggle(), also for the suggested name.
+        # Replacing a file is asked in start(), also for the suggested name.
         kind = self.format.currentData()
         name, _ = QFileDialog.getSaveFileName(self, "Save the Copy As", self.target.text(),
                                               f"{kind.upper()} Files (*.{kind})",
@@ -96,93 +75,42 @@ class ExportDialog(Dialog):
     # Working #
     ###########
 
-    def toggle(self) -> None:
-        if self.cancel:
-            self.cancel.set()
-            self.export_button.setEnabled(False)
-            return
+    def start(self) -> None:
         target = Path(self.target.text())
-        yes = QMessageBox.StandardButton.Yes
         overwrite = target.exists()
         if overwrite and QMessageBox.question(
-                self, "Replace the File?",
-                f"{target.name} already exists. Replace it?") != yes:
+                self, "Replace the File?", f"{target.name} already exists. Replace it?"
+                ) != QMessageBox.StandardButton.Yes:
             return
-        download = not export.tool_ready()
-        if download:
-            if not self.online:
-                self.show_message("Exporting needs nodtool, but internet access is off in "
-                                  "Settings.")
-                return
-            if QMessageBox.question(self, "Download nodtool?", export.TOOL_QUESTION) != yes:
-                return
-        cancel = self.cancel = threading.Event()
+        if not tool_allowed(self, self.online):
+            return
         self.show_message("")
-        self.refresh()
 
-        def work() -> None:
-            try:
-                if download:
-                    self.progressed.emit("download", 0)
-                    export.download_tool()
-                outcome = export.export(self.result, target, self.progressed.emit, cancel,
-                                        overwrite)
-            except Exception as error:  # shown to the user in on_finished
-                outcome = error
-            self.finished_job.emit(outcome)
-        threading.Thread(target=work).start()
+        def work(cancel) -> export.Export:
+            if not export.tool_ready():
+                self.progressed.emit("download", 0)
+                export.download_tool()
+            return export.export(self.result, target, self.progressed.emit, cancel, overwrite)
+        self.launch(work)
 
-    def on_progress(self, stage: str, value: float) -> None:
-        self.progress.setValue(int(value * 1000))
-        self.progress.setFormat(LABELS[stage] if stage == "download"
-                                else f"{LABELS[stage]}  {value:.0%}")
-
-    def on_finished(self, outcome: export.Export | Exception) -> None:
-        self.cancel = None
-        done = isinstance(outcome, export.Export)
-        self.progress.setValue(1000 if done else 0)
-        self.progress.setFormat("Done" if done else "Canceled" if isinstance(outcome, Cancelled)
-                                else "Failed")
-        if done:
+    def on_done(self, outcome: object) -> None:
+        if isinstance(outcome, export.Export):
             self.show_message(f"Saved as {outcome.path.name}. It holds the same game in "
                               f"{gigabytes(outcome.size)} instead of "
                               f"{gigabytes(outcome.iso_size)}.")
         elif not isinstance(outcome, Cancelled):
             self.show_message(str(outcome))
-        self.refresh()
-        if self.closing:
-            self.close()
 
     ###########
     # Showing #
     ###########
 
     def refresh(self) -> None:
-        busy = self.cancel is not None
-        for widget in (self.format, self.target_button, self.close_button):
-            widget.setEnabled(not busy)
-        self.export_button.setText("Cancel" if busy else "Export")
-        self.export_button.setEnabled(True)
+        super().refresh()
+        for widget in (self.format, self.target_button):
+            widget.setEnabled(self.cancel is None)
 
     def show_message(self, text: str) -> None:
         self.message.setText(text)
         self.message.setVisible(bool(text))
         self.fit()
-
-    ###########
-    # Closing #
-    ###########
-
-    def reject(self) -> None:  # Esc
-        self.close()
-
-    def closeEvent(self, event) -> None:
-        if self.cancel:
-            # Let the export stop and delete its unfinished file first.
-            self.closing = True
-            self.cancel.set()
-            self.export_button.setEnabled(False)
-            event.ignore()
-        else:
-            event.accept()
-            self.done(0)

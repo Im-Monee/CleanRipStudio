@@ -20,6 +20,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `region.py` | writes a copy with another region |
 | `library.py`, `records.py` | the games in a folder and the results that were already checked |
 | `details.py` | year, developer, genre, players, and story from the GameTDB database |
+| `packs.py` | every cover and disc of a console, from the packs of GameTDB |
 | `duplicates.py` | finds games with more than one copy and removes the chosen files |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |
@@ -27,6 +28,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `gui.py`, `steps.py`, `art.py` | the main window, the three steps with their marks, the pictures |
 | `home.py` | parts of the main window: icons, colored results, small covers, and the first buttons |
 | `wall.py` | the wall of covers in the library |
+| `background.py` | the jobs at the top of the main window that go on when their window is closed |
 | `widgets.py` | what all the windows share: texts that wrap, path fields, fixed sizes |
 | `job_dialog.py` and the other `*_dialog.py` | the other windows |
 

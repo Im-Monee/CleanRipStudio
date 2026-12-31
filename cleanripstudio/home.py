@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QStyle, QStyle
                                QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from .dump import DiscHeader
-from .online import COVER_KINDS, find_art
+from .online import COVER_KINDS, find_art, saved_kind
 from .wall import Wall
 from .widgets import Text
 
@@ -162,10 +162,10 @@ class SmallCovers(QObject):
         if not image.isNull():
             self.icons[game_id] = QIcon(QPixmap.fromImage(image))
 
-    def forget(self) -> None:
-        """The saved covers may have changed."""
-        self.turn += 1
-        self.icons.clear()
+    def forget_deleted(self, headers: list[DiscHeader]) -> None:
+        for header in headers:
+            if header.game_id in self.icons and not saved_kind(header, COVER_KINDS):
+                del self.icons[header.game_id]
 
 
 #####################

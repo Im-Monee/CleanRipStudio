@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
 
 from . import __version__
 from .config import USER_AGENT, cache_dir
@@ -28,7 +29,8 @@ SEARCH_URL = "https://redump.info/discs?q={sha1}"
 ART_URL = "https://art.gametdb.com/wii/{kind}/{lang}/{game_id}.png"
 # Best first. The "coverfull" kinds are the whole paper of the case: back, spine and front.
 # Not "cover3D": those pictures have "USB Loader" written on the spine.
-COVER_KINDS = ("coverfullHQ", "coverfull", "cover")
+# "front" is a cover from the packs (see packs.py). It is never asked from the site by itself.
+COVER_KINDS = ("coverfullHQ", "coverfull", "cover", "front")
 DISC_KINDS = ("disc",)
 REPOSITORY = "Im-Monee/CleanRipStudio"
 RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -37,6 +39,7 @@ RELEASE_PAGE = f"{HOME_PAGE}/releases/latest"
 GUIDE_PAGE = f"{HOME_PAGE}/blob/main/docs/DETAILS.md"
 ISSUES_PAGE = f"{HOME_PAGE}/issues"
 DAT_MAX_AGE = 7 * 24 * 3600
+SMALL = 8 * 1024**2
 _LANGS = {
     "E": ["US"], "N": ["US"], "J": ["JA"], "K": ["KO"], "Q": ["KO"], "T": ["KO"],
     "W": ["ZH"], "D": ["DE"], "F": ["FR"], "I": ["IT"], "S": ["ES"], "H": ["NL"],
@@ -59,6 +62,57 @@ def _get(url: str, timeout: float = 30) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
+
+
+class Refused(OSError):
+    """The site sends nothing more to this computer for now."""
+
+    def __init__(self):
+        super().__init__("GameTDB does not send more files to this computer for now")
+
+
+def _open_range(url: str, span: str):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
+                                                   "Range": f"bytes={span}"})
+    return urllib.request.urlopen(request, timeout=60)
+
+
+def _whole(response) -> bytes:
+    """A small file can come whole instead of the part. An empty one is a refusal."""
+    data = response.read(SMALL + 1)
+    if not data:
+        raise Refused
+    if len(data) > SMALL:
+        raise OSError("the site sent the whole file")
+    return data
+
+
+def get_tail(url: str, size: int) -> tuple[bytes, int]:
+    """The last bytes of a large file, and the size of the whole file."""
+    with _open_range(url, f"-{size}") as response:
+        if response.status != 206:
+            data = _whole(response)
+            return data[-size:], len(data)
+        data = response.read(size + 1)
+        total = int(response.headers["Content-Range"].rpartition("/")[2])
+    if len(data) != min(size, total):
+        raise OSError("the download is not complete")
+    return data, total
+
+
+def read_range(url: str, start: int, end: int) -> Iterator[bytes]:
+    """Bytes start to end of a large file, piece by piece."""
+    with _open_range(url, f"{start}-{end - 1}") as response:
+        if response.status != 206:
+            yield _whole(response)[start:end]
+            return
+        left = end - start
+        while left:
+            data = response.read(min(left, 256 * 1024))
+            if not data:
+                raise OSError("the download is not complete")
+            left -= len(data)
+            yield data
 
 
 def _unpack(data: bytes) -> bytes:
@@ -157,6 +211,23 @@ def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
 # Covers #
 ##########
 
+def languages(game_id: str) -> list[str]:
+    """Where the pictures of a game are looked for, best first."""
+    return list(dict.fromkeys([*_LANGS.get(game_id[3], []), "EN", "US"]))
+
+
+def art_path(game_id: str, kind: str) -> Path:
+    return cache_dir() / "art" / f"{game_id}-{kind}.png"
+
+
+def saved_kind(header: DiscHeader, kinds: tuple[str, ...]) -> str:
+    """The kind of the picture that find_art() returns without the internet, or ""."""
+    game_id = header.game_id
+    if len(game_id) != 6 or not (game_id.isascii() and game_id.isalnum()):
+        return ""
+    return next((kind for kind in kinds if art_path(game_id, kind).is_file()), "")
+
+
 def find_art(header: DiscHeader, kinds: tuple[str, ...], online: bool = True,
              strict: bool = False) -> bytes:
     """Return the PNG of the first kind that exists, or b"".
@@ -180,12 +251,12 @@ def artwork(header: DiscHeader, kind: str, online: bool = True) -> bytes | None:
     game_id = header.game_id
     if len(game_id) != 6 or not (game_id.isascii() and game_id.isalnum()):
         return None
-    cached = cache_dir() / "art" / f"{game_id}-{kind}.png"
+    cached = art_path(game_id, kind)
     if cached.is_file():
         return cached.read_bytes()
-    if not online:
+    if not online or kind == "front":
         return None
-    for lang in dict.fromkeys([*_LANGS.get(game_id[3], []), "EN", "US"]):
+    for lang in languages(game_id):
         try:
             data = _get(ART_URL.format(kind=kind, lang=lang, game_id=game_id), 15)
         except urllib.error.HTTPError as error:

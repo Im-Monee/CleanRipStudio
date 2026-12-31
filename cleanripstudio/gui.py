@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
@@ -17,7 +18,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, card, config, diagnose, records
-from .art import GameArt, LogoView
+from .art import GameArt, LogoView, downloads
+from .background import Background
 from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
 from .diagnose_dialog import DiagnoseDialog
 from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, part_number,
@@ -25,11 +27,12 @@ from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, 
 from .export_dialog import ExportDialog
 from .home import ROW, SMALL_COVER, Badge, SmallCovers, StartButton, icon
 from .import_dialog import ImportDialog
-from .job_dialog import tool_allowed
+from .job_dialog import JobDialog, tool_allowed
 from .library import Game, open_game
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
+from .packs_dialog import PacksDialog
 from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, delete_art,
                      newer_version, saved_art)
 from .region_dialog import RegionDialog
@@ -221,6 +224,17 @@ class SettingsDialog(Dialog):
         self.pictures_button.clicked.connect(lambda: self.delete_pictures())
         self.pictures_note = Text(style="muted")
         self.count_pictures()
+        every = QWidget()
+        both = QHBoxLayout(every)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.setSpacing(10)
+        self.pack_buttons = []
+        for name, system in (("All for Wii…", "wii"), ("All for GameCube…", "gc")):
+            button = QPushButton(name)
+            button.setEnabled(settings["online"])
+            button.clicked.connect(lambda _=False, system=system: self.get_all(system))
+            both.addWidget(button)
+            self.pack_buttons.append(button)
         self.theme = QComboBox()
         for label, value in (("Same as System", "system"), ("Light", "light"), ("Dark", "dark")):
             self.theme.addItem(label, value)
@@ -245,7 +259,7 @@ class SettingsDialog(Dialog):
         beside.addWidget(self.keep)
         beside.addWidget(self.results_size)
         self.theme.currentIndexChanged.connect(lambda: self.change_theme())
-        self.online.toggled.connect(lambda on: self.change("online", on))
+        self.online.toggled.connect(self.change_online)
         self.parallel.currentIndexChanged.connect(
             lambda: self.change("parallel_covers", self.parallel.currentData()))
         self.keep.toggled.connect(self.change_keep)
@@ -264,7 +278,9 @@ class SettingsDialog(Dialog):
                 ("Results", results, self.results_note),
                 ("Questions", self.reset_button, "Ask again before the parts of a finished game "
                  "are deleted or kept."),
-                ("Pictures", self.pictures_button, self.pictures_note))):
+                ("Pictures", self.pictures_button, self.pictures_note),
+                ("", every, "Download every cover and disc that GameTDB has for a console. The "
+                 "size is shown before the download starts."))):
             grid.addWidget(QLabel(name), row * 3, 0)
             grid.addWidget(widget, row * 3, 1, Qt.AlignmentFlag.AlignLeft)
             grid.addWidget(Text(note, "muted") if isinstance(note, str) else note, row * 3 + 1, 1)
@@ -275,6 +291,16 @@ class SettingsDialog(Dialog):
     def change(self, name: str, value: object) -> None:
         self.settings[name] = value
         self.main.save_settings()
+
+    def change_online(self, on: bool) -> None:
+        self.change("online", on)
+        for button in self.pack_buttons:
+            button.setEnabled(on)
+
+    def get_all(self, system: str) -> None:
+        self.main.open_window(PacksDialog, lambda: PacksDialog(self.main, system))
+        self.count_pictures()
+        self.fit()
 
     def change_theme(self) -> None:
         self.change("theme", self.theme.currentData())
@@ -505,7 +531,12 @@ class Window(QMainWindow):
 
         self.logo = LogoView(str(IMAGES / "logo.png"), LOGO_WIDTH)
         self.art = GameArt(COVER, DISC)
-        self.art.found.connect(lambda: self.load_covers())  # a cover was downloaded
+        # Covers can arrive one after another, so the list waits a little for more of them.
+        self.covers_timer = QTimer(self)
+        self.covers_timer.setSingleShot(True)
+        self.covers_timer.setInterval(300)
+        self.covers_timer.timeout.connect(self.load_covers)
+        downloads.finished.connect(self.covers_timer.start)
         self.title, self.details = Text(style="title"), Text(style="muted")
         self.notes = Text()
         self.steps = Steps()
@@ -665,6 +696,10 @@ class Window(QMainWindow):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(18, 14, 18, 16)
         layout.setSpacing(14)
+        self.background = Background()
+        self.background.opened.connect(self.reopen)
+        self.background.ended.connect(self.on_background_ended)
+        layout.addWidget(self.background)
         layout.addWidget(self.bar)
         layout.addWidget(self.pages, 1)
         layout.addWidget(self.foot)
@@ -746,6 +781,9 @@ class Window(QMainWindow):
 
     def show_library(self, games: list[Game]) -> None:
         """Show the games of the library after the dumps that are open."""
+        if self.cancel:  # the list must stay as it is while its games are merged
+            self.show_results(games)
+            return
         selected = self.current()
         dumps = [dump for dump in self.dumps if self.key(dump) not in self.from_library]
         if not games and len(dumps) == len(self.dumps):
@@ -767,6 +805,17 @@ class Window(QMainWindow):
         for row, dump in enumerate(dumps):
             if selected and self.key(dump) == self.key(selected):
                 self.table.selectRow(row)
+
+    def show_results(self, games: list[Game]) -> None:
+        """New results for games of the library that are in the list."""
+        rows = {self.key(dump): row for row, dump in enumerate(self.dumps)}
+        for game in games:
+            key = self.key(game.as_dump())
+            if key in rows and key in self.from_library and game.outcome:
+                self.stages[key] = "verify"
+                self.results[key] = game.outcome
+                self.update_status(rows[key])
+        self.show_dump()
 
     def set_dumps(self, dumps: list[Dump]) -> None:
         self.dumps, self.from_library = dumps, set()
@@ -801,10 +850,10 @@ class Window(QMainWindow):
         self.table.blockSignals(False)
         self.table.viewport().update()
 
-    def forget_pictures(self) -> None:
-        """Pictures may be new or deleted, so read the saved ones again."""
-        self.art.forget()
-        self.covers.forget()
+    def refresh_pictures(self) -> None:
+        """Pictures may be new or deleted."""
+        self.art.refresh()
+        self.covers.forget_deleted([dump.header for dump in self.dumps])
         self.show_covers()
         self.load_covers()
 
@@ -1252,10 +1301,42 @@ class Window(QMainWindow):
     # Other windows and links #
     ###########################
 
+    def open_window(self, kind: type[JobDialog], make: Callable[[], JobDialog]) -> None:
+        """Only one window of each kind works at a time. If one does, it comes back."""
+        old = self.background.find(kind)
+        if old is not None and old.busy():
+            self.reopen(old)
+        else:
+            make().exec()
+
+    def reopen(self, dialog: JobDialog) -> None:
+        """Show the window of a job that went on in the background."""
+        if isinstance(dialog, LibraryDialog):
+            self.open_library()
+            return
+        self.background.remove(dialog)
+        dialog.setParent(self, dialog.windowFlags())  # the window it was opened from may be gone
+        dialog.refresh()
+        dialog.exec()
+        self.refresh_pictures()
+
+    def on_background_ended(self) -> None:
+        self.refresh_pictures()
+        if self.closing:
+            self.close()
+
     def open_library(self) -> None:
-        dialog = LibraryDialog(self, self.settings["library"], self.settings["online"],
-                               self.settings["library_view"], self.settings["parallel_covers"])
-        dialog.listed.connect(self.show_library)
+        dialog = self.background.find(LibraryDialog)
+        if dialog is None:
+            dialog = LibraryDialog(self, self.settings["library"], self.settings["online"],
+                                   self.settings["library_view"],
+                                   self.settings["parallel_covers"])
+            dialog.listed.connect(self.show_library)
+            dialog.checked.connect(lambda row: self.show_results([dialog.games[row]]))
+        self.background.remove(dialog)
+        dialog.online = dialog.wall.online = self.settings["online"]
+        dialog.wall.parallel = self.settings["parallel_covers"]
+        dialog.export_result = dialog.restore_game = None
         dialog.exec()
         if dialog.games:
             self.show_library(dialog.games)  # with the new results
@@ -1263,15 +1344,17 @@ class Window(QMainWindow):
                                             self.settings["library_view"]):
             self.settings.update(library=dialog.folder, library_view=dialog.view)
             self.save_settings()
-        self.forget_pictures()
+        self.refresh_pictures()
         self.show_dump()
-        if dialog.export_result:
-            ExportDialog(self, dialog.export_result, self.settings["online"]).exec()
+        if result := dialog.export_result:
+            self.open_window(ExportDialog, lambda: ExportDialog(self, result,
+                                                                self.settings["online"]))
         if dialog.restore_game:
             self.open_restore(dialog.restore_game)
 
     def open_restore(self, game: Game | None = None) -> None:
-        RestoreDialog(self, self.settings["library"], self.settings["online"], game).exec()
+        self.open_window(RestoreDialog, lambda: RestoreDialog(
+            self, self.settings["library"], self.settings["online"], game))
 
     def restore_current(self) -> None:
         try:
@@ -1289,11 +1372,12 @@ class Window(QMainWindow):
                 and (d.header.game_id, d.header.disc_number)
                 == (dump.header.game_id, dump.header.disc_number)]
         first = [dump] if dump and not dump.parts_deleted else []
-        RepairDialog(self, first + same, self.settings["last_folder"],
-                     self.settings["online"]).exec()
+        self.open_window(RepairDialog, lambda: RepairDialog(
+            self, first + same, self.settings["last_folder"], self.settings["online"]))
 
     def open_diagnose(self) -> None:
-        DiagnoseDialog(self, self.current(), self.settings["online"]).exec()
+        self.open_window(DiagnoseDialog, lambda: DiagnoseDialog(
+            self, self.current(), self.settings["online"]))
 
     def save_settings(self) -> None:
         try:
@@ -1306,7 +1390,8 @@ class Window(QMainWindow):
         result = self.results.get(self.key(dump)) if dump else None
         merged = result if (isinstance(result, Result) and dump.kind == "ISO"
                             and result.iso.is_file()) else None
-        RegionDialog(self, self.settings["last_folder"], self.settings["online"], merged).exec()
+        self.open_window(RegionDialog, lambda: RegionDialog(
+            self, self.settings["last_folder"], self.settings["online"], merged))
 
     def open_export(self) -> None:
         result = self.results.get(self.key(self.current()))
@@ -1315,11 +1400,12 @@ class Window(QMainWindow):
         if not result.iso.is_file():
             QMessageBox.warning(self, "Cannot Export", f"{result.iso.name} no longer exists.")
             return
-        ExportDialog(self, result, self.settings["online"]).exec()
+        self.open_window(ExportDialog, lambda: ExportDialog(self, result,
+                                                            self.settings["online"]))
 
     def open_settings(self) -> None:
         SettingsDialog(self, self.settings).exec()
-        self.forget_pictures()
+        self.refresh_pictures()
         self.show_dump()
 
     @staticmethod
@@ -1344,13 +1430,36 @@ class Window(QMainWindow):
     ###########
 
     def closeEvent(self, event) -> None:
-        if self.cancel:
-            # Let the merge stop and delete its unfinished file first.
+        working = self.background.running()
+        if (self.cancel or working) and not self.closing:
+            if not self.may_stop(working):
+                event.ignore()
+                return
             self.closing = True
+        for dialog in working:
+            dialog.stop()
+        if self.cancel:
             self.cancel.set()
+        if self.cancel or any(dialog.cancel for dialog in working):
+            # Let them stop and delete their unfinished files first.
             event.ignore()
         else:
             event.accept()
+
+    def may_stop(self, working: list[JobDialog]) -> bool:
+        names = [dialog.windowTitle() for dialog in working]
+        if self.cancel:
+            names.insert(0, self.running.dump.title if self.running else "The games in the list")
+        box = QMessageBox(QMessageBox.Icon.Question, "Stop and Close?",
+                          "This is not finished yet:\n\n" + "\n".join(names) + "\n\nStop it and "
+                          "close the program? Unfinished files are deleted.", parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        stop = box.addButton("Stop and Close", QMessageBox.ButtonRole.DestructiveRole)
+        stay = box.addButton("Keep Working", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(stay)
+        box.setEscapeButton(stay)
+        box.exec()
+        return box.clickedButton() is stop
 
 
 ############

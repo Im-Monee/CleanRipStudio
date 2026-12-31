@@ -55,10 +55,12 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 | **Repair a dump** | makes one good ISO from two or more dumps of the same disc that are damaged in different places |
 | **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. The same games are in the main window, too. |
 | **Game details** | year, developer, genre, players, and story of each game, from GameTDB |
+| **All covers and discs** | downloads every cover and disc that GameTDB has for Wii or GameCube, if you want them all |
 | **Find duplicates** | shows the games you have more than once and how much space you can free. One good copy always stays. |
 | **Verify the library** | reads your files again and tells you if one went bad on the drive |
 | **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
 | **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
+| **Work in the background** | close the window of a long job and it goes on. The top of the main window shows its progress. |
 | **Check ISOs** | looks up ISOs you already have in Redump without changing them |
 | **Export** | writes a smaller copy: WBFS for USB loaders or RVZ for Dolphin. The ISO stays as it is. |
 | **Restore ISO** | turns an RVZ, WBFS, WIA, or CISO file back into an ISO and looks it up in Redump |

@@ -2,40 +2,32 @@
 
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-                               QMessageBox, QProgressBar, QPushButton, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QLabel, QMessageBox,
+                               QPushButton, QWidget)
 
 from . import region
 from .dump import DumpError
+from .job_dialog import JobDialog
 from .merge import Cancelled, Result
 from .steps import Steps, progress_states
-from .widgets import Dialog, PathField, Text
-
-LABELS = {"merge": "Copying", "verify": "Verifying", "redump": "Checking Redump"}
+from .widgets import PathField, Text
 
 
-class RegionDialog(Dialog):
-    progressed = Signal(str, float)
-    finished_job = Signal(object)  # Conversion or exception
+class RegionDialog(JobDialog):
+    labels = {"merge": "Copying", "verify": "Verifying"}
 
     def __init__(self, parent: QWidget | None, folder: str, online: bool,
                  merged: Result | None = None):
         super().__init__(parent, "Convert Region",
                          "Writes a copy of a complete ISO with the region lock of another region. "
-                         "The original ISO stays as it is.")
+                         "The original ISO stays as it is.", "Convert")
         self.folder, self.online, self.merged = folder, online, merged
         self.disc: region.Disc | None = None
         self.outcome: region.Conversion | Exception | None = None
         self.stage = "merge"
         self.names = ("", "")  # old and new region of the last job
-        self.cancel: threading.Event | None = None
-        self.closing = False
-        self.progressed.connect(self.on_progress)
-        self.finished_job.connect(self.on_finished)
 
         self.source = PathField(hint="Choose a complete Wii or GameCube ISO")
         self.target = PathField()
@@ -60,23 +52,10 @@ class RegionDialog(Dialog):
 
         self.notice, self.message = Text(style="muted"), Text()
         self.steps = Steps()
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 1000)
-        self.progress.setFormat("")
-        self.convert_button = QPushButton("Convert")
-        self.convert_button.setObjectName("primary")
-        self.convert_button.clicked.connect(lambda: self.toggle())
-        self.close_button = QPushButton("Close")
-        self.close_button.clicked.connect(lambda: self.close())
-        bottom = QHBoxLayout()
-        bottom.setSpacing(10)
-        bottom.addWidget(self.progress, 1)
-        bottom.addWidget(self.close_button)
-        bottom.addWidget(self.convert_button)
         self.column.addLayout(grid)
         for widget in (self.notice, self.steps, self.message):
             self.column.addWidget(widget)
-        self.column.addLayout(bottom)
+        self.column.addLayout(self.bottom)
         if merged:
             self.open_source(merged.iso)
         self.refresh()
@@ -115,7 +94,7 @@ class RegionDialog(Dialog):
             self.refresh()
 
     def choose_target(self) -> None:
-        # Replacing a file is asked in toggle(), also for the suggested name.
+        # Replacing a file is asked in start(), also for the suggested name.
         name, _ = QFileDialog.getSaveFileName(self, "Save the Copy As", self.target.text(),
                                               "Disc Images (*.iso)",
                                               options=QFileDialog.Option.DontConfirmOverwrite)
@@ -128,61 +107,39 @@ class RegionDialog(Dialog):
     # Working #
     ###########
 
-    def toggle(self) -> None:
-        if self.cancel:
-            self.cancel.set()
-            self.convert_button.setEnabled(False)
-            return
+    def start(self) -> None:
         source, target, code = self.disc.path, Path(self.target.text()), self.region.currentData()
         overwrite = target.exists()
         if overwrite and QMessageBox.question(
                 self, "Replace the File?", f"{target.name} already exists. Replace it?"
                 ) != QMessageBox.StandardButton.Yes:
             return
-        cancel = self.cancel = threading.Event()
         self.outcome, self.stage = None, "merge"
         self.names = (self.disc.region, self.region.currentText())
-        self.refresh()
-
-        def work() -> None:
-            try:
-                outcome = region.convert(source, code, target, self.progressed.emit, cancel,
-                                         overwrite, self.online, self.merged)
-            except Exception as error:  # shown to the user in refresh
-                outcome = error
-            self.finished_job.emit(outcome)
-        threading.Thread(target=work).start()
+        self.launch(lambda cancel: region.convert(source, code, target, self.progressed.emit,
+                                                  cancel, overwrite, self.online, self.merged))
 
     def on_progress(self, stage: str, value: float) -> None:
         if stage != self.stage:
             self.stage = stage
             self.refresh()
-        self.progress.setValue(int(value * 1000))
-        self.progress.setFormat(LABELS[stage] if stage == "redump"
-                                else f"{LABELS[stage]}  {value:.0%}")
+        super().on_progress(stage, value)
 
-    def on_finished(self, outcome: region.Conversion | Exception) -> None:
-        self.cancel, self.outcome = None, outcome
-        done = isinstance(outcome, region.Conversion)
-        self.progress.setValue(1000 if done else 0)
-        self.progress.setFormat("Done" if done else "Canceled" if isinstance(outcome, Cancelled)
-                                else "Failed")
+    def on_done(self, outcome: object) -> None:
+        self.outcome = outcome
         self.refresh()
-        if self.closing:
-            self.close()
 
     ###########
     # Showing #
     ###########
 
     def refresh(self) -> None:
+        super().refresh()
         busy, disc, outcome = self.cancel is not None, self.disc, self.outcome
-        for widget in (self.source_button, self.close_button):
-            widget.setEnabled(not busy)
+        self.source_button.setEnabled(not busy)
         for widget in (self.region, self.target_button):
             widget.setEnabled(not busy and disc is not None)
-        self.convert_button.setText("Cancel" if busy else "Convert")
-        self.convert_button.setEnabled(busy or disc is not None)
+        self.start_button.setEnabled(busy or disc is not None)
         self.current.setText(f"{disc.region} ({disc.header.system_name})" if disc else "-")
         self.notice.setText(disc.notice if disc else "")
         self.notice.setVisible(disc is not None)
@@ -220,21 +177,3 @@ class RegionDialog(Dialog):
         self.message.setText(message)
         self.message.setVisible(bool(message))
         self.fit()
-
-    ###########
-    # Closing #
-    ###########
-
-    def reject(self) -> None:  # Esc
-        self.close()
-
-    def closeEvent(self, event) -> None:
-        if self.cancel:
-            # Let the copy stop and delete its unfinished file first.
-            self.closing = True
-            self.cancel.set()
-            self.convert_button.setEnabled(False)
-            event.ignore()
-        else:
-            event.accept()
-            self.done(0)
