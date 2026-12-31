@@ -76,7 +76,7 @@ class DetailsDialog(JobDialog):
         elif details.saved():
             self.story.setText("GameTDB does not know this game.")
         elif self.online:
-            self.story.setText("Choose Get Details to download the database of GameTDB. It is "
+            self.story.setText("Choose Get Details to download the GameTDB database. It is "
                                "about 2.5 MB, and it has the details of every game, so you need it "
                                "only once.")
         else:

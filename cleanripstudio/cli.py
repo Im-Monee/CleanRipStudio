@@ -385,7 +385,7 @@ def choose_target(suggested: Path, size: int, output: str | None, assume_yes: bo
 
 
 def choose_repair(settings: dict) -> None:
-    print("Add two or more dumps of the same disc: the folder of each one, or an ISO file.")
+    print("Add two or more dumps of the same disc: the folder of each one or an ISO file.")
     paths: list[Path] = []
     while path := ask_path(f"Dump {len(paths) + 1}"):
         if path.exists():
@@ -407,7 +407,7 @@ def restore_iso(source: Path, settings: dict, output: str | None = None,
     """Turn an RVZ, WBFS, WIA or CISO file back into an ISO."""
     game = library.open_game(source)
     if game.kind == "ISO":
-        raise DumpError("This file is an ISO already.")
+        raise DumpError("This file is already an ISO.")
     print(f"\n{game.title} [{game.header.game_id}]  {game.kind}  {gigabytes(game.size)}")
     target = choose_target(restore.suggested_path(game), restore.disc_size(game), output,
                            assume_yes, overwrite)
@@ -543,7 +543,7 @@ def show_details(game: library.Game, settings: dict, assume_yes: bool = False) -
             raise DumpError("The details are not downloaded yet, and internet access is off.")
         if assume_yes or ask_yes_no("Download the details of every game from GameTDB? It is about "
                                     "2.5 MB."):
-            print("Downloading the details...")
+            print("Downloading details...")
             details.download()
         elif not details.saved():
             return False

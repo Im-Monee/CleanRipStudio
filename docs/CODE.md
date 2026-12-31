@@ -19,7 +19,7 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `restore.py` | turns a compressed game back into an ISO |
 | `region.py` | writes a copy with another region |
 | `library.py`, `records.py` | the games in a folder and the results that were already checked |
-| `details.py` | year, developer, genre, players, and story from the database of GameTDB |
+| `details.py` | year, developer, genre, players, and story from the GameTDB database |
 | `duplicates.py` | finds games with more than one copy and removes the chosen files |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |

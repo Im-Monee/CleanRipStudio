@@ -247,7 +247,7 @@ class SettingsDialog(Dialog):
                 ("Internet", self.online, "For the covers, the Redump list, nodtool, and the "
                  "notice of new versions. Without it, the program uses what it saved before."),
                 ("Covers", self.parallel, "How many covers the library downloads together. If many "
-                 "are asked for at once, GameTDB may refuse some: they can be tried again."),
+                 "are asked for at once, GameTDB may refuse some; they can be tried again."),
                 ("Results", results, self.results_note),
                 ("Questions", self.reset_button, "Ask again before the parts of a finished game "
                  "are deleted or kept."),

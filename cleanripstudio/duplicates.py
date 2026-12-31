@@ -13,7 +13,7 @@ from .merge import file_stamp
 SAME, DIFFERENT, UNKNOWN = "same", "different", "unknown"
 MEANING = {
     SAME: "All of these files hold exactly the same data.",
-    DIFFERENT: "The data is not the same: one of them may be modified, or made without the "
+    DIFFERENT: "The data is not the same: one of them may be modified or made without the "
                "unused data of the disc.",
     UNKNOWN: "Not all of them were checked, so it is not certain that they hold the same data. "
              "Check them with Redump in the library to find out."}

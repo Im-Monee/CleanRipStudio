@@ -15,7 +15,7 @@ from .widgets import Dialog
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
           "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
           "merge": "Writing", "restore": "Restoring",
-          "details": "Downloading the details"}
+          "details": "Downloading details"}
 
 
 ##########################

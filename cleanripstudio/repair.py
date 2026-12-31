@@ -397,7 +397,7 @@ def repair(dumps: list[Dump], target: Path, progress: Progress = lambda stage, v
             raise NotRepairable(
                 f"{plural(len(places), 'place')} on the disc cannot be repaired because every "
                 f"dump is damaged there (at {where}{', ...' if len(places) > 5 else ''}). Clean "
-                "the disc, dump it again, and add that dump too.")
+                "the disc, dump it again, and add that dump, too.")
 
         use.update((block, pool[0]) for block, pool in still_open)
         written = _write(temp, sources, use, size, progress, cancel)

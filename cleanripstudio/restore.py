@@ -88,7 +88,7 @@ def describe(result: Result) -> tuple[str, str]:
         return "The Original ISO Is Back", f"{same} It matches Redump: {result.redump.name}."
     if result.redump.status == "no_match":
         return ("The ISO Is Saved, but It Is Not in Redump",
-                f"{same} That file was probably made without the unused data of the disc, or from "
+                f"{same} That file was probably made without the unused data of the disc or from "
                 "a modified game. What was left out cannot be restored. The game can still be "
                 "fine.")
     return ("The ISO Is Saved", f"{same} Redump could not be checked. Try again when you are "

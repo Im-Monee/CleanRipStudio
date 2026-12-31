@@ -38,7 +38,7 @@ class LibraryDialog(JobDialog):
                          "All the games in a folder and in those inside it. Check with Redump shows "
                          "whether the games you select are exact copies of the original discs. "
                          "Verify Files reads them again to find files that went bad on the drive "
-                         "since then. The games are also in the list of the main window.", "Check with Redump")
+                         "since then. The games are also in the list in the main window.", "Check with Redump")
         self.folder, self.online, self.view = folder, online, view
         self.games: list[library.Game] = []
         self.export_result: Result | None = None  # set when the user wants to export a game
@@ -143,7 +143,7 @@ class LibraryDialog(JobDialog):
         self.restore_button.clicked.connect(lambda: self.restore())
         self.verify_button = QPushButton("Verify Files")
         self.verify_button.setToolTip("Read the files again and compare them with the checksums "
-                                      "of the last time")
+                                      "from the last time")
         self.verify_button.clicked.connect(lambda: self.start(verify=True))
         self.bottom.insertWidget(self.bottom.count() - 1, self.verify_button)
         side = QVBoxLayout()

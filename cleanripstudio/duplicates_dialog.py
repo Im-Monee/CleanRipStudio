@@ -25,7 +25,7 @@ class DuplicatesDialog(Dialog):
 
     def __init__(self, parent: QWidget | None, games: list[Game]):
         super().__init__(parent, "Find Duplicates",
-                         "Games that are in this folder more than once, for example as ISO and as "
+                         "Games that are in this folder more than once, for example, as ISO and as "
                          "RVZ. Check the files you do not need. They go to the Recycle Bin, and "
                          "one copy of each game always stays.")
         self.games = list(games)

@@ -32,7 +32,7 @@ can be CleanRip folders or ISOs.
 
 * **Wii:** where the dumps differ, the checksums on the disc show which one is right. This is done
   in blocks of 32 KB. A block that is damaged in every dump cannot be repaired: clean the disc,
-  dump it again, and add that dump too.
+  dump it again, and add that dump, too.
 * **GameCube, and the few parts of a Wii disc without checksums:** the possible combinations are
   tried until the whole disc is one that Redump knows. This needs the Redump list and works if the
   dumps differ in up to about 20 places.
@@ -45,14 +45,14 @@ can be CleanRip folders or ISOs.
 
 ## Library
 
-*Tools > Library*. Lists the games of a folder and those inside it, and adds them to the list of the
+*Tools > Library*. Lists the games in a folder and those inside it, and adds them to the list in the
 main window. *Check with Redump* works on the games you check. The results stay until the program
 closes, even if you rename or move a file. To keep them longer, turn on *Keep the Redump results* in
 *File > Settings*, which also shows how much space they use.
 
 * **Search and filters:** by name or ID, console, region, and result. The line above the list shows
   the number and the total size of the games that are shown.
-* **Verify Files** reads the files again and compares them with the checksums of the last time. If
+* **Verify Files** reads the files again and compares them with the checksums from the last time. If
   the data changed but the date of the file did not, the file went bad on the drive and is marked
   as *Damaged*. The first time, the checksums are only saved. They stay after the program closes, and
   so does the *Damaged* mark. Without check marks, it verifies all
@@ -67,7 +67,7 @@ choice. The dot on a cover has the color of its Redump result. Double-click a ga
 
 The arrow on a game downloads its cover, and *Get Missing Covers* downloads all of them. Each cover
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
-time to all at once. If GameTDB refuses some, their arrows come back and you can try again.
+time to all at once. If GameTDB refuses some, their arrows come back, and you can try again.
 
 In the main window, a game from the library can be checked with Redump. An ISO can also be exported,
 and the other formats can be restored to an ISO.
@@ -85,12 +85,12 @@ rating, and story of a game.
 ## Find duplicates
 
 *Find Duplicates* in the library lists the games that are in the folder more than once, for
-example as ISO and as RVZ, and how much space you can free.
+example, as ISO and as RVZ, and how much space you can free.
 
 * Files count as the same game if the game ID, the disc number, and the version of the disc are
   the same. If all of them were checked, the program also says whether they hold the same data.
 * Nothing is selected for you. The window moves the files you check to the Recycle Bin. The numbered
-  menu deletes them for good, after asking twice.
+  menu deletes them for good after asking twice.
 * One copy of each game always stays, and the program checks that it is not damaged or changed.
 
 ## Merge and verify
@@ -145,7 +145,7 @@ it is.
   when it was checked before. If not, the ISO is deleted.
 * It is then looked up in Redump. It matches if the compressed file was made from a full ISO, as
   *Export* does. If another program left out the unused data, the ISO works the same, but
-  that data cannot be restored and the ISO is not in Redump.
+  that data cannot be restored, and the ISO is not in Redump.
 
 ## Convert region
 
