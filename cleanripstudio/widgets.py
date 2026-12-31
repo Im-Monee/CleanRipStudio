@@ -83,7 +83,8 @@ class Columns(QObject):
     """Lets the user set the width of each column. Together they always fill the list.
 
     A column that grows takes the space from the ones after it, down to their smallest width.
-    A longer text ends with "…". The first column follows the size of the window.
+    A longer text ends with "…". The first column follows the size of the window. The titles stay
+    in the middle of their columns, and a line divides each column from the next.
     """
 
     FIRST, OTHERS = 100, 56  # the smallest widths
@@ -98,6 +99,14 @@ class Columns(QObject):
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.header.setMinimumSectionSize(20)
+        self.header.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.header.setHighlightSections(False)
+        # On the table and not inside it, so that they do not move when the list scrolls.
+        self.dividers = [QWidget(table) for _ in range(self.header.count() - 1)]
+        for divider in self.dividers:
+            divider.setObjectName("divider")
+            divider.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            divider.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.header.sectionResized.connect(self.on_resized)
         table.viewport().installEventFilter(self)
 
@@ -133,6 +142,11 @@ class Columns(QObject):
         for n, width in enumerate(widths):
             self.header.resizeSection(n, width)
         self.busy = False
+        area = self.table.viewport().geometry()
+        for n, divider in enumerate(self.dividers, 1):
+            top = self.table.frameWidth()
+            divider.setGeometry(area.x() + self.header.sectionViewportPosition(n) - 1, top,
+                                1, area.bottom() + 1 - top)
 
     def on_resized(self, column: int, old: int, new: int) -> None:
         if self.busy:

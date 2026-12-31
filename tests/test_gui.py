@@ -211,6 +211,7 @@ def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
 
 
 def test_columns_fill_the_list_and_keep_a_smallest_width(app, windows):
+    from PySide6.QtCore import Qt
     main = windows[0]
     columns, header = main.columns, main.table.horizontalHeader()
 
@@ -218,6 +219,11 @@ def test_columns_fill_the_list_and_keep_a_smallest_width(app, windows):
         assert sum(columns.widths()) == main.table.viewport().width()
         small = [columns.smallest(n) for n in range(header.count())]
         assert all(w >= s for w, s in zip(columns.widths(), small)), (columns.widths(), small)
+        area = main.table.viewport().geometry()
+        for column, line in enumerate(columns.dividers):
+            assert line.x() == area.x() + sum(columns.widths()[:column + 1]) - 1
+            assert line.geometry().bottom() == area.bottom()
+    assert header.defaultAlignment() == Qt.AlignmentFlag.AlignCenter
     check()
     for column in range(header.count()):
         for width in (5, 3000, 90):

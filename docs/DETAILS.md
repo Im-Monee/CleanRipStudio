@@ -59,8 +59,8 @@ The result is remembered, even if you rename or move the file.
 Many programs leave unused data out of WBFS files. Such a file is not in Redump, but the game can
 still be fine.
 
-*Show Covers* changes the list to a wall of covers. The dot on a cover has the color of its Redump
-result. *Get Missing Covers* downloads the ones that are not saved yet. Double-click a game for its
+*List* and *Covers* choose between the list and a wall of covers, and the program remembers your
+choice. The dot on a cover has the color of its Redump result. *Get Missing Covers* downloads the ones that are not saved yet. Double-click a game for its
 details.
 
 ## Game details

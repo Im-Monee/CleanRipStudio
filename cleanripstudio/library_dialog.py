@@ -52,9 +52,17 @@ class LibraryDialog(JobDialog):
         self.duplicates_button = QPushButton("Find Duplicates…")
         self.duplicates_button.setToolTip("Show the games that are in this folder more than once")
         self.duplicates_button.clicked.connect(lambda: self.open_duplicates())
-        self.view_button = QPushButton()
-        self.view_button.clicked.connect(lambda: self.show_view(
-            "list" if self.view == "covers" else "covers"))
+        self.list_button, self.wall_button = QPushButton("List"), QPushButton("Covers")
+        self.list_button.setObjectName("left")
+        self.list_button.setToolTip("A list with the details of the selected game beside it")
+        self.wall_button.setObjectName("right")
+        self.wall_button.setToolTip("A wall with the covers of all the games")
+        views = QHBoxLayout()
+        views.setSpacing(0)
+        for button, name in ((self.list_button, "list"), (self.wall_button, "covers")):
+            button.setCheckable(True)
+            button.clicked.connect(lambda _on, name=name: self.show_view(name))
+            views.addWidget(button)
         self.covers_button = QPushButton("Get Missing Covers")
         self.covers_button.setToolTip("Download the covers of the games shown here from GameTDB")
         self.covers_button.clicked.connect(lambda: self.get_covers())
@@ -93,7 +101,7 @@ class LibraryDialog(JobDialog):
         filters.addWidget(self.search, 1)
         for box in (self.system, self.region, self.status):
             filters.addWidget(box)
-        filters.addWidget(self.view_button)
+        filters.addLayout(views)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["Game", "ID", "Region", "Format", "Size", "Redump"])
@@ -103,9 +111,6 @@ class LibraryDialog(JobDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        header = self.table.horizontalHeader()
-        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header.setHighlightSections(False)
         self.columns = Columns(self.table)
         self.table.itemSelectionChanged.connect(self.show_game)
         self.table.itemChanged.connect(lambda: self.refresh())
@@ -168,7 +173,8 @@ class LibraryDialog(JobDialog):
         self.wall.setVisible(covers)
         self.table.setVisible(not covers)
         self.panel.setVisible(not covers)
-        self.view_button.setText("Show List" if covers else "Show Covers")
+        self.list_button.setChecked(not covers)
+        self.wall_button.setChecked(covers)
         if covers:
             self.wall.load()
             self.wall.setFocus()
@@ -377,7 +383,8 @@ class LibraryDialog(JobDialog):
         busy, game, count = self.cancel is not None, self.current(), len(self.selected())
         for widget in (self.folder_button, self.refresh_button, self.table, self.select_all,
                        self.search, self.system, self.region, self.status, self.restore_button,
-                       self.wall, self.details_button, self.duplicates_button, self.view_button):
+                       self.wall, self.details_button, self.duplicates_button, self.list_button,
+                       self.wall_button):
             widget.setEnabled(not busy)
         self.duplicates_button.setVisible(bool(self.games))
         shown = len(self.shown())

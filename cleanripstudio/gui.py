@@ -76,6 +76,10 @@ def apply_theme(app: QApplication, choice: str) -> None:
             border-color: {c['accent']}; }}
         QPushButton:disabled, QPushButton#primary:disabled {{ background: {c['window']}; color: {c['muted']};
             border-color: {c['border']}; }}
+        QPushButton#left {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+        QPushButton#right {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+        QPushButton#left:checked, QPushButton#right:checked {{ background: {c['accent']};
+            border-color: {c['accent']}; color: white; }}
         QMenuBar {{ background: {c['window']}; border-bottom: 1px solid {c['border']};
             padding: 3px 12px; }}
         QMenuBar::item {{ background: transparent; border-radius: 4px; padding: 5px 10px; }}
@@ -96,6 +100,7 @@ def apply_theme(app: QApplication, choice: str) -> None:
             height: 12px; }}
         QCheckBox::indicator:checked:focus {{ border-color: {c['text']}; }}
         QTableWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
+        QWidget#divider {{ background: {c['border']}; }}
         QTableWidget::item {{ padding: 4px 8px; }}
         QHeaderView::section {{ background: {c['window']}; color: {c['muted']}; border: none;
             border-bottom: 1px solid {c['border']}; padding: 7px 8px; }}
@@ -424,9 +429,6 @@ class Window(QMainWindow):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        header = self.table.horizontalHeader()
-        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header.setHighlightSections(False)
         self.columns = Columns(self.table)
         self.table.itemSelectionChanged.connect(self.on_selected)
         self.table.itemChanged.connect(lambda: self.update_buttons())

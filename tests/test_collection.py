@@ -177,7 +177,9 @@ def test_wall_of_covers(tmp_path, window, sizes, gametdb):
     disc_image(tmp_path / "Cube.iso", "gc")
     dialog = open_library(window, tmp_path, True, "list")
     assert not dialog.wall.isVisible() and dialog.table.isVisible()
-    dialog.view_button.click()
+    assert dialog.list_button.isChecked() and not dialog.wall_button.isChecked()
+    dialog.wall_button.click()
+    assert dialog.wall_button.isChecked() and not dialog.list_button.isChecked()
     assert dialog.wall.isVisible() and not dialog.table.isVisible() and dialog.view == "covers"
     settle(window, lambda: len(dialog.wall.pictures) == 2)
     assert gametdb == [] and dialog.covers_button.isVisible()  # only when asked
@@ -192,6 +194,8 @@ def test_wall_of_covers(tmp_path, window, sizes, gametdb):
     assert dialog.current().title == "Known"
     dialog.wall.grab()  # draws a cover, a missing one and long titles
     assert clipped(dialog) == []
+    dialog.list_button.click()
+    assert dialog.table.isVisible() and not dialog.wall.isVisible() and dialog.view == "list"
     dialog.close()
 
 
