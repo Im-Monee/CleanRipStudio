@@ -198,6 +198,142 @@ def case_picture(cover: QImage, black: bool) -> QPixmap:
     return QPixmap.fromImage(case_image(cover, black))
 
 
+####################################################
+# A place without its picture                      #
+# States: "offer", "loading" or "missing".         #
+####################################################
+
+def _place(rect: QRectF, disc: bool) -> QRectF:
+    return rect.adjusted(7, 7, -7, -7) if disc else rect.adjusted(12, 6, -12, -6)
+
+
+def arrow_place(rect: QRectF, disc: bool = False) -> tuple[QPointF, float]:
+    """The center and the radius of the arrow that offers a download."""
+    area = _place(rect, disc)
+    return (area.center() if disc else area.center() - QPointF(0, 12)), area.width() * 0.17
+
+
+def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
+               time: float, disc: bool = False) -> None:
+    """active lights up the arrow. time is in seconds, for the animation."""
+    text = palette.color(QPalette.ColorRole.WindowText)
+    area, shape = _place(rect, disc), QPainterPath()
+    if disc:
+        hole = area.width() * 0.13
+        shape.addEllipse(area)
+        shape.addEllipse(area.center(), hole, hole)
+    else:
+        shape.addRoundedRect(area, 10, 10)
+    p.fillPath(shape, _alpha(text, 0.07))
+    p.setPen(QPen(_alpha(text, 0.16), 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(shape)
+    if state == "loading":
+        _draw_loading(p, area, shape, palette, time, disc)
+    elif state == "offer":
+        _draw_offer(p, rect, palette, active, disc)
+    else:
+        p.setPen(palette.color(QPalette.ColorRole.PlaceholderText))
+        below = area.adjusted(0, area.height() * 0.45, 0, 0) if disc else area
+        p.drawText(below, Qt.AlignmentFlag.AlignCenter,
+                   "No disc art" if disc else "No cover found")
+
+
+def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool) -> None:
+    """An arrow to a tray, in a circle that lights up under the mouse."""
+    area = _place(rect, disc)
+    center, radius = arrow_place(rect, disc)
+    p.setPen(QPen(ACCENT, 1.5))
+    p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16))
+    p.drawEllipse(center, radius, radius)
+    pen = QPen(QColor("white") if active else ACCENT, radius * 0.13)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def line(*points: tuple[float, float]) -> None:
+        p.drawPolyline([center + QPointF(x, y) * radius for x, y in points])
+    line((0, -0.5), (0, 0.2))
+    line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
+    line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
+    p.setPen(palette.color(QPalette.ColorRole.WindowText if active
+                           else QPalette.ColorRole.PlaceholderText))
+    top = center.y() + radius + (4 if disc else 12)
+    p.drawText(QRectF(area.left(), top, area.width(), 20), Qt.AlignmentFlag.AlignCenter,
+               "Get disc" if disc else "Get cover")
+
+
+def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPalette, time: float,
+                  disc: bool) -> None:
+    text = palette.color(QPalette.ColorRole.WindowText)
+    if disc:
+        # A comet running around the edge of a spinning disc.
+        angle = -time * 300 % 360
+        sheen = QConicalGradient(area.center(), angle * 0.4)
+        for stop, value in ((0, 0), (0.12, 0.12), (0.25, 0), (0.5, 0), (0.62, 0.12),
+                            (0.75, 0), (1, 0)):
+            sheen.setColorAt(stop, _alpha(text, value))
+        p.fillPath(shape, sheen)
+        comet = QConicalGradient(area.center(), angle)
+        comet.setColorAt(0, ACCENT)
+        comet.setColorAt(0.3, _alpha(GLOW, 0.75))
+        comet.setColorAt(0.65, _alpha(GLOW, 0))
+        comet.setColorAt(1, _alpha(GLOW, 0))
+        for width, opacity in ((11, 0.2), (4, 1.0)):
+            pen = QPen(comet, width)
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            p.setOpacity(opacity)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(area)
+        p.setOpacity(1)
+        head = QPointF(area.center())
+        radius = area.width() / 2
+        head += QPointF(math.cos(math.radians(angle)) * radius,
+                        -math.sin(math.radians(angle)) * radius)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_alpha(ACCENT, 0.3))
+        p.drawEllipse(head, 6, 6)
+        p.setBrush(QColor("white"))
+        p.drawEllipse(head, 2.6, 2.6)
+        return
+    # A band of light crossing the case, above a glowing bar.
+    p.save()
+    p.setClipPath(shape)
+    x = area.left() + (time * 0.55 % 1 * 2.4 - 0.7) * area.width()
+    band = QLinearGradient(x - 70, area.top(), x + 70, area.top() + 60)
+    band.setColorAt(0, _alpha(text, 0))
+    band.setColorAt(0.5, _alpha(text, 0.13))
+    band.setColorAt(1, _alpha(text, 0))
+    p.fillRect(area, band)
+    p.restore()
+
+    track = QRectF(area.left() + 24, area.center().y() - 3, area.width() - 48, 6)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(_alpha(text, 0.12))
+    p.drawRoundedRect(track, 3, 3)
+    phase = time * 0.75 % 1
+    eased = phase * phase * (3 - 2 * phase)
+    length = track.width() * 0.45
+    left = track.left() - length + eased * (track.width() + length)
+    beam = QLinearGradient(left, 0, left + length, 0)
+    beam.setColorAt(0, _alpha(GLOW, 0))
+    beam.setColorAt(0.55, GLOW)
+    beam.setColorAt(1, ACCENT)
+    for grow, opacity in ((5, 0.14), (2.5, 0.22), (0, 1.0)):
+        limit, light = QPainterPath(), QPainterPath()
+        limit.addRoundedRect(track.adjusted(-grow, -grow, grow, grow), 3 + grow, 3 + grow)
+        light.addRoundedRect(QRectF(left, track.top(), length, track.height()).adjusted(
+            -grow, -grow, grow, grow), 3 + grow, 3 + grow)
+        p.setOpacity(opacity)
+        p.fillPath(limit.intersected(light), beam)
+    p.setOpacity(1)
+    p.setPen(palette.color(QPalette.ColorRole.PlaceholderText))
+    p.drawText(area.adjusted(0, area.height() / 2 + 14, 0, 0),
+               Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "Loading cover")
+
+
 ####################################################################
 # Covers and discs                                                 #
 # One widget for both, which can offer to download its picture.    #
@@ -299,122 +435,8 @@ class ArtView(QWidget):
             p.drawPixmap(QPointF((self.width() - size.width()) / 2,
                                  (self.height() - size.height()) / 2), self.pixmap)
             return
-        text = self.palette().color(QPalette.ColorRole.WindowText)
-        shape = QPainterPath()
-        if self.disc:
-            area = QRectF(self.rect()).adjusted(7, 7, -7, -7)
-            hole = area.width() * 0.13
-            shape.addEllipse(area)
-            shape.addEllipse(area.center(), hole, hole)
-        else:
-            area = QRectF(self.rect()).adjusted(12, 6, -12, -6)
-            shape.addRoundedRect(area, 10, 10)
-        p.fillPath(shape, _alpha(text, 0.07))
-        p.setPen(QPen(_alpha(text, 0.16), 1))
-        p.drawPath(shape)
-        if self.state == "loading":
-            self._draw_loading(p, area, shape, text)
-        elif self.state == "offer":
-            self._draw_offer(p, area)
-        else:
-            p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
-            below = area.adjusted(0, area.height() * 0.45, 0, 0) if self.disc else area
-            p.drawText(below, Qt.AlignmentFlag.AlignCenter,
-                       "No disc art" if self.disc else "No cover found")
-
-    def _draw_offer(self, p: QPainter, area: QRectF) -> None:
-        """An arrow to a tray, in a circle that lights up under the mouse."""
-        active = self.underMouse() or self.hasFocus()
-        center = area.center() if self.disc else area.center() - QPointF(0, 12)
-        radius = area.width() * 0.17
-        p.setPen(QPen(ACCENT, 1.5))
-        p.setBrush(ACCENT if active else _alpha(ACCENT, 0.16))
-        p.drawEllipse(center, radius, radius)
-        pen = QPen(QColor("white") if active else ACCENT, radius * 0.13)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-        def line(*points: tuple[float, float]) -> None:
-            p.drawPolyline([center + QPointF(x, y) * radius for x, y in points])
-        line((0, -0.5), (0, 0.2))
-        line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
-        line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
-        p.setPen(self.palette().color(QPalette.ColorRole.WindowText if active
-                                      else QPalette.ColorRole.PlaceholderText))
-        top = center.y() + radius + (4 if self.disc else 12)
-        p.drawText(QRectF(area.left(), top, area.width(), 20), Qt.AlignmentFlag.AlignCenter,
-                   "Get disc" if self.disc else "Get cover")
-
-    def _draw_loading(self, p: QPainter, area: QRectF, shape: QPainterPath,
-                      text: QColor) -> None:
-        time = self.clock.elapsed() / 1000
-        if self.disc:
-            # A comet running around the edge of a spinning disc.
-            angle = -time * 300 % 360
-            sheen = QConicalGradient(area.center(), angle * 0.4)
-            for stop, value in ((0, 0), (0.12, 0.12), (0.25, 0), (0.5, 0), (0.62, 0.12),
-                                (0.75, 0), (1, 0)):
-                sheen.setColorAt(stop, _alpha(text, value))
-            p.fillPath(shape, sheen)
-            comet = QConicalGradient(area.center(), angle)
-            comet.setColorAt(0, ACCENT)
-            comet.setColorAt(0.3, _alpha(GLOW, 0.75))
-            comet.setColorAt(0.65, _alpha(GLOW, 0))
-            comet.setColorAt(1, _alpha(GLOW, 0))
-            for width, opacity in ((11, 0.2), (4, 1.0)):
-                pen = QPen(comet, width)
-                pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-                p.setOpacity(opacity)
-                p.setPen(pen)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawEllipse(area)
-            p.setOpacity(1)
-            head = QPointF(area.center())
-            radius = area.width() / 2
-            head += QPointF(math.cos(math.radians(angle)) * radius,
-                            -math.sin(math.radians(angle)) * radius)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_alpha(ACCENT, 0.3))
-            p.drawEllipse(head, 6, 6)
-            p.setBrush(QColor("white"))
-            p.drawEllipse(head, 2.6, 2.6)
-            return
-        # A band of light crossing the case, above a glowing bar.
-        p.save()
-        p.setClipPath(shape)
-        x = area.left() + (time * 0.55 % 1 * 2.4 - 0.7) * area.width()
-        band = QLinearGradient(x - 70, area.top(), x + 70, area.top() + 60)
-        band.setColorAt(0, _alpha(text, 0))
-        band.setColorAt(0.5, _alpha(text, 0.13))
-        band.setColorAt(1, _alpha(text, 0))
-        p.fillRect(area, band)
-        p.restore()
-
-        track = QRectF(area.left() + 24, area.center().y() - 3, area.width() - 48, 6)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_alpha(text, 0.12))
-        p.drawRoundedRect(track, 3, 3)
-        phase = time * 0.75 % 1
-        eased = phase * phase * (3 - 2 * phase)
-        length = track.width() * 0.45
-        left = track.left() - length + eased * (track.width() + length)
-        beam = QLinearGradient(left, 0, left + length, 0)
-        beam.setColorAt(0, _alpha(GLOW, 0))
-        beam.setColorAt(0.55, GLOW)
-        beam.setColorAt(1, ACCENT)
-        for grow, opacity in ((5, 0.14), (2.5, 0.22), (0, 1.0)):
-            limit, light = QPainterPath(), QPainterPath()
-            limit.addRoundedRect(track.adjusted(-grow, -grow, grow, grow), 3 + grow, 3 + grow)
-            light.addRoundedRect(QRectF(left, track.top(), length, track.height()).adjusted(
-                -grow, -grow, grow, grow), 3 + grow, 3 + grow)
-            p.setOpacity(opacity)
-            p.fillPath(limit.intersected(light), beam)
-        p.setOpacity(1)
-        p.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
-        p.drawText(area.adjusted(0, area.height() / 2 + 14, 0, 0),
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "Loading cover")
+        draw_empty(p, QRectF(self.rect()), self.palette(), self.state,
+                   self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc)
 
 
 class GameArt(QWidget):
@@ -442,13 +464,17 @@ class GameArt(QWidget):
         if request == self.request:
             return
         self.header, self.request = header, request
-        for view, kinds in self.slots.values():
-            if data := find_art(header, kinds, False):
-                view.show_data(data, header.system)
-            elif online:
-                view.show_offer()
-            else:
-                view.show_missing()
+        for slot in self.slots:
+            self.show_saved(slot)
+
+    def show_saved(self, slot: str) -> None:
+        view, kinds = self.slots[slot]
+        if data := find_art(self.header, kinds, False):
+            view.show_data(data, self.header.system)
+        elif self.request[2]:
+            view.show_offer()
+        else:
+            view.show_missing()
 
     def forget(self) -> None:
         """Look for the saved pictures again the next time."""

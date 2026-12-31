@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import math
 import threading
+from collections import deque
 
-from PySide6.QtCore import QModelIndex, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QModelIndex, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QListView, QListWidget, QListWidgetItem,
                                QStyle, QStyledItemDelegate, QWidget)
 
-from .art import case_image
+from .art import arrow_place, case_image, draw_empty
+from .dump import DiscHeader
 from .library import Game
 from .online import COVER_KINDS, find_art
 from .steps import STATES
 
 COVER = QSize(142, 200)
 CELL = QSize(162, 252)
+_drawing = threading.Semaphore(4)  # each case needs some MB while it is drawn
+
+
+def cover_place(cell: QRectF) -> QRectF:
+    """Where the cover is in the cell of a game."""
+    return QRectF(cell.center().x() - COVER.width() / 2, cell.top() + 7,
+                  COVER.width(), COVER.height())
 
 
 ############
@@ -45,24 +55,19 @@ class Painter(QStyledItemDelegate):
             color.setAlphaF(0.30 if selected else 0.12)
             p.setBrush(color)
             p.drawRoundedRect(area, 8, 8)
-        place = QRectF(area.center().x() - COVER.width() / 2, area.top() + 4,
-                       COVER.width(), COVER.height())
+        place = cover_place(QRectF(option.rect))
         picture = self.wall.pictures.get(game.header.game_id)
         if picture:
             size = picture.deviceIndependentSize()
             p.drawPixmap(QRectF(place.center().x() - size.width() / 2,
                                 place.center().y() - size.height() / 2,
                                 size.width(), size.height()), picture, QRectF(picture.rect()))
-        else:
-            color = QColor(text)
-            color.setAlphaF(0.08)
-            p.setBrush(color)
-            p.drawRoundedRect(place.adjusted(8, 5, -8, -9), 8, 8)
-            if game.header.game_id in self.wall.pictures:
-                p.setPen(palette.color(QPalette.ColorRole.PlaceholderText))
-                p.drawText(place, Qt.AlignmentFlag.AlignCenter, "No cover")
+        elif state := self.wall.states.get(game.header.game_id):
+            draw_empty(p, place, palette, state, self.wall.hovered == index.row(),
+                       self.wall.clock.elapsed() / 1000)
         state = game.status[1]
         if state != "todo":
+            p.setOpacity(1)
             p.setPen(palette.color(QPalette.ColorRole.Base))
             p.setBrush(QColor(STATES[state][0]))
             p.drawEllipse(QRectF(place.right() - 15, place.top() + 2, 13, 13))
@@ -85,15 +90,30 @@ class Painter(QStyledItemDelegate):
 ############
 
 class Wall(QListWidget):
-    """Row n is games[n], as in the list. Pictures are read and drawn in a thread."""
+    """Row n is games[n], as in the list. Pictures are read, downloaded and drawn in threads."""
 
     drawn = Signal(str, QImage)  # game ID; an empty picture if there is no saved cover
+    arrived = Signal(str, QImage, str)  # a download, and the state if there is no picture
+    changed = Signal(str)  # game ID: its cover is loading, is here, or was not found
+    counted = Signal()  # done or total is another number
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.games: list[Game] = []
-        self.pictures: dict[str, QPixmap | None] = {}  # None: there is no cover
-        self.turn = 0  # a newer one stops the thread
+        self.online = False
+        self.parallel = 1  # downloads at the same time; 0 is all of them
+        self.pictures: dict[str, QPixmap] = {}
+        self.states: dict[str, str] = {}  # without a picture: "offer", "loading" or "missing"
+        self.turn = 0  # a newer one stops the thread that reads the saved covers
+        self.queue: deque[DiscHeader] = deque()
+        self.workers, self.lock = 0, threading.Lock()
+        self.done = self.total = self.failed = 0  # of the downloads since the last pause
+        self.hovered = -1  # the row with the mouse on its arrow
+        self.clock = QElapsedTimer()
+        self.clock.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(30)
+        self.timer.timeout.connect(self.viewport().update)
         self.setItemDelegate(Painter(self))
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setResizeMode(QListView.ResizeMode.Adjust)
@@ -106,11 +126,12 @@ class Wall(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setAccessibleName("Covers")
         self.drawn.connect(self.on_drawn)
+        self.arrived.connect(self.on_arrived)
 
     def show_games(self, games: list[Game]) -> None:
         self.blockSignals(True)
         self.clear()
-        self.games = games
+        self.games, self.hovered = games, -1
         for game in games:
             item = QListWidgetItem(game.title)
             item.setToolTip(f"{game.title}\n{game.kind}  ·  {game.header.region}  ·  "
@@ -118,35 +139,172 @@ class Wall(QListWidget):
             self.addItem(item)
         self.blockSignals(False)
 
-    def missing(self, rows: list[int]) -> list[Game]:
-        """One game for each cover that is not saved, among those that were looked for."""
-        found = {self.games[row].header.game_id: self.games[row] for row in rows}
-        return [game for game_id, game in found.items()
-                if game_id in self.pictures and self.pictures[game_id] is None]
+    def set_state(self, game_id: str, state: str) -> None:
+        self.states[game_id] = state
+        if "loading" in self.states.values():
+            self.timer.start()
+        else:
+            self.timer.stop()
+        self.viewport().update()
+
+    ################
+    # Saved covers #
+    ################
 
     def load(self) -> None:
         """Draw the saved covers that are not here yet."""
         self.turn += 1
         turn, ratio = self.turn, self.devicePixelRatioF()
         headers = {game.header.game_id: game.header for game in self.games
-                   if not self.pictures.get(game.header.game_id)}
+                   if game.header.game_id not in self.pictures
+                   and self.states.get(game.header.game_id) in (None, "offer")}
 
         def work() -> None:
-            for game_id, header in headers.items():
+            for header in headers.values():
                 if turn != self.turn:
                     return
-                image = QImage.fromData(find_art(header, COVER_KINDS, False))
-                if not image.isNull():
-                    image = case_image(image, header.system == "gc").scaled(
-                        COVER * ratio, Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation)
-                    image.setDevicePixelRatio(ratio)
+                image = self.case(header, find_art(header, COVER_KINDS, False), ratio)
                 try:
-                    self.drawn.emit(game_id, image)
+                    self.drawn.emit(header.game_id, image)
                 except RuntimeError:
                     return  # the window was closed
         threading.Thread(target=work, daemon=True).start()
 
+    @staticmethod
+    def case(header: DiscHeader, data: bytes, ratio: float) -> QImage:
+        with _drawing:
+            image = QImage.fromData(data)
+            if not image.isNull():
+                image = case_image(image, header.system == "gc").scaled(
+                    COVER * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation)
+                image.setDevicePixelRatio(ratio)
+        return image
+
+    def show_picture(self, game_id: str, image: QImage) -> None:
+        self.pictures[game_id] = QPixmap.fromImage(image)
+        self.set_state(game_id, "")
+
     def on_drawn(self, game_id: str, image: QImage) -> None:
-        self.pictures[game_id] = None if image.isNull() else QPixmap.fromImage(image)
-        self.viewport().update()
+        if not image.isNull():
+            self.show_picture(game_id, image)
+        elif self.states.get(game_id) != "loading":
+            self.set_state(game_id, "offer" if self.online else "missing")
+        self.changed.emit(game_id)
+
+    #############
+    # Downloads #
+    #############
+
+    def missing(self, rows: list[int]) -> list[Game]:
+        """One game for each cover that can be downloaded."""
+        found = {self.games[row].header.game_id: self.games[row] for row in rows}
+        return [game for game_id, game in found.items() if self.states.get(game_id) == "offer"]
+
+    @property
+    def downloading(self) -> bool:
+        return self.done < self.total
+
+    def download(self, games: list[Game]) -> None:
+        """Get these covers. Each one appears as soon as it is here."""
+        if not self.downloading:
+            self.done = self.total = self.failed = 0
+        for game in games:
+            game_id = game.header.game_id
+            if game_id in self.pictures or self.states.get(game_id) in ("loading", "missing"):
+                continue
+            self.set_state(game_id, "loading")
+            self.total += 1
+            with self.lock:
+                self.queue.append(game.header)
+            self.changed.emit(game_id)
+        ratio = self.devicePixelRatioF()
+        with self.lock:
+            waiting = len(self.queue)
+            more = max(0, min(waiting, self.parallel - self.workers)) if self.parallel else waiting
+            self.workers += more
+        for _ in range(more):
+            threading.Thread(target=self.work, args=(ratio,), daemon=True).start()
+        self.counted.emit()
+
+    def work(self, ratio: float) -> None:
+        """One thread takes covers until none is left."""
+        while True:
+            with self.lock:
+                if not self.queue:
+                    self.workers -= 1
+                    return
+                header = self.queue.popleft()
+            data, state = b"", "missing"
+            try:
+                data = find_art(header, COVER_KINDS, strict=True)
+            except OSError:
+                state = "offer"  # the internet failed, so it can be tried again
+            try:
+                self.arrived.emit(header.game_id, self.case(header, data, ratio), state)
+            except RuntimeError:
+                return  # the window was closed
+
+    def on_arrived(self, game_id: str, image: QImage, state: str) -> None:
+        self.done += 1
+        if image.isNull():
+            self.failed += state == "offer"
+            self.set_state(game_id, state)
+        else:
+            self.show_picture(game_id, image)
+        self.counted.emit()
+        self.changed.emit(game_id)
+
+    def stop(self) -> None:
+        """Forget the covers that wait. Those that already started still arrive."""
+        with self.lock:
+            waiting = [header.game_id for header in self.queue]
+            self.queue.clear()
+        self.total -= len(waiting)
+        for game_id in waiting:
+            self.set_state(game_id, "offer")
+            self.changed.emit(game_id)
+        self.counted.emit()
+
+    #############
+    # The arrow #
+    #############
+
+    def arrow_at(self, point: QPointF) -> int:
+        """The row with an arrow at this point, or -1."""
+        index = self.indexAt(point.toPoint())
+        if index.isValid() and self.states.get(
+                self.games[index.row()].header.game_id) == "offer":
+            center, radius = arrow_place(cover_place(QRectF(self.visualRect(index))))
+            away = point - center
+            if math.hypot(away.x(), away.y()) <= radius * 1.4:
+                return index.row()
+        return -1
+
+    def hover(self, row: int) -> None:
+        if row != self.hovered:
+            self.hovered = row
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if row >= 0
+                                      else Qt.CursorShape.ArrowCursor)
+            self.viewport().update()
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        self.hover(self.arrow_at(event.position()))
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.hover(-1)
+
+    def mouseReleaseEvent(self, event) -> None:
+        super().mouseReleaseEvent(event)
+        row = self.arrow_at(event.position())
+        if row >= 0 and event.button() == Qt.MouseButton.LeftButton:
+            self.download([self.games[row]])
+            self.hover(-1)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Space and self.currentRow() >= 0:
+            self.download(self.missing([self.currentRow()]))
+        else:
+            super().keyPressEvent(event)

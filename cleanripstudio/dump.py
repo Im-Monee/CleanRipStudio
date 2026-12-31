@@ -98,6 +98,7 @@ class Dump:
     header: DiscHeader = field(default_factory=DiscHeader)
     parts_deleted: bool = False  # set by merge.delete_parts
     check_only: bool = False  # a finished ISO: it is read, and nothing is written
+    kind: str = "ISO"  # or another format of library.FORMATS, which can only be checked
     iso_name: str = ""  # set by batch.plan when two games would get the same file name
 
     @property
@@ -143,7 +144,7 @@ class Dump:
         if self.check_only:
             if not self.header.system:
                 errors.append("This file is not a Wii or GameCube ISO.")
-            elif self.size not in DISC_SIZES:
+            elif self.kind == "ISO" and self.size not in DISC_SIZES:
                 warnings.append("This ISO does not have the size of a complete disc, so it "
                                 "cannot match Redump.")
             return errors, warnings
@@ -193,6 +194,18 @@ def plural(count: int, word: str) -> str:
 def gigabytes(size: int) -> str:
     """'4.37 GB', the same number that Windows shows: 1024-based and cut, not rounded."""
     return f"{size * 100 // 1024**3 / 100:.2f} GB"
+
+
+def file_size(size: int) -> str:
+    """'812 bytes', '2.6 KB', '14.0 MB': in the unit that fits."""
+    if size < 1024:
+        return plural(size, "byte")
+    value = size / 1024
+    for unit in ("KB", "MB", "GB"):
+        if value < 1024:
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TB"
 
 
 def part_number(path: Path) -> int | None:

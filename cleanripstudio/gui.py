@@ -15,14 +15,16 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import __version__, card, config, diagnose
+from . import __version__, card, config, diagnose, records
 from .art import GameArt, LogoView
 from .batch import AlreadyThere, Job, copy_status, plan, run_all, status, summary
 from .diagnose_dialog import DiagnoseDialog
-from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, part_number, plural, scan
+from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, part_number,
+                   plural, scan)
 from .export_dialog import ExportDialog
 from .import_dialog import ImportDialog
-from .library import Game
+from .job_dialog import tool_allowed
+from .library import Game, open_game
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
@@ -193,12 +195,11 @@ class SummaryDialog(Dialog):
 class SettingsDialog(Dialog):
     def __init__(self, parent: Window, settings: dict):
         super().__init__(parent, "Settings", "How the program looks and what it may do by "
-                         "itself.")
+                         "itself. Every change is saved at once.")
+        self.main, self.settings = parent, settings
 
         def reset() -> None:
-            # Done at once, so it also counts if the window is closed without Save.
-            settings["delete_parts"] = "ask"
-            parent.save_settings()
+            self.change("delete_parts", "ask")
             self.reset_button.setEnabled(False)
         self.reset_button = QPushButton("Reset Saved Choices")
         self.reset_button.setEnabled(settings["delete_parts"] != "ask")
@@ -213,9 +214,29 @@ class SettingsDialog(Dialog):
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
         self.online = QCheckBox("Allow internet access")
         self.online.setChecked(settings["online"])
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
-                                   | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
+        self.parallel = QComboBox()
+        choices = [(f"{n} at a Time", n) for n in (2, 4, 8, 16)]
+        for label, value in (("One at a Time", 1), *choices, ("All at Once", 0)):
+            self.parallel.addItem(label, value)
+        self.parallel.setCurrentIndex(max(0, self.parallel.findData(settings["parallel_covers"])))
+        self.keep = QCheckBox("Keep the Redump results")
+        self.keep.setChecked(settings["keep_results"])
+        self.results_size = QLabel()
+        self.results_size.setObjectName("muted")
+        self.results_note = Text(style="muted")
+        self.count_results()
+        results = QWidget()
+        beside = QHBoxLayout(results)
+        beside.setContentsMargins(0, 0, 0, 0)
+        beside.setSpacing(12)
+        beside.addWidget(self.keep)
+        beside.addWidget(self.results_size)
+        self.theme.currentIndexChanged.connect(lambda: self.change_theme())
+        self.online.toggled.connect(lambda on: self.change("online", on))
+        self.parallel.currentIndexChanged.connect(
+            lambda: self.change("parallel_covers", self.parallel.currentData()))
+        self.keep.toggled.connect(self.change_keep)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
@@ -225,6 +246,9 @@ class SettingsDialog(Dialog):
                 ("Theme", self.theme, "The colors of every window."),
                 ("Internet", self.online, "For the covers, the Redump list, nodtool, and the "
                  "notice of new versions. Without it, the program uses what it saved before."),
+                ("Covers", self.parallel, "How many covers the library downloads together. If many "
+                 "are asked for at once, GameTDB may refuse some: they can be tried again."),
+                ("Results", results, self.results_note),
                 ("Questions", self.reset_button, "Ask again before the parts of a finished game "
                  "are deleted or kept."),
                 ("Pictures", self.pictures_button, self.pictures_note))):
@@ -235,11 +259,34 @@ class SettingsDialog(Dialog):
         self.column.addLayout(grid)
         self.column.addWidget(buttons)
 
+    def change(self, name: str, value: object) -> None:
+        self.settings[name] = value
+        self.main.save_settings()
+
+    def change_theme(self) -> None:
+        self.change("theme", self.theme.currentData())
+        apply_theme(self.main.app, self.settings["theme"])
+        self.fit()
+
+    def change_keep(self, on: bool) -> None:
+        records.keep_results(on)
+        self.change("keep_results", on)
+        self.count_results()
+        self.fit()
+
+    def count_results(self) -> None:
+        """The same file has the checksums, which are always kept."""
+        self.results_size.setText(f"{file_size(records.size())} on this computer")
+        self.results_note.setText(
+            "The results stay when the program closes." if self.keep.isChecked() else
+            "The results are deleted when the program closes. Only the checksums stay, because "
+            "Verify Files needs them.")
+
     def count_pictures(self) -> None:
         sizes = [path.stat().st_size for path in saved_art()]
         self.pictures_button.setEnabled(bool(sizes))
         self.pictures_note.setText(
-            f"{plural(len(sizes), 'picture')} from GameTDB, {sum(sizes) / 1024**2:.1f} MB. You can "
+            f"{plural(len(sizes), 'picture')} from GameTDB, {file_size(sum(sizes))}. You can "
             "download them again." if sizes else "No covers or discs from GameTDB are saved.")
 
     def delete_pictures(self) -> None:
@@ -308,6 +355,7 @@ class Window(QMainWindow):
         self.app = app
         self.settings = config.load()
         self.dumps: list[Dump] = []
+        self.from_library: set[tuple] = set()  # the keys of the games that the library added
         self.results: dict[tuple, Result | Exception] = {}
         self.stages: dict[tuple, str] = {}  # the last stage each merge reached
         self.not_deleted: dict[tuple, list[str]] = {}
@@ -446,6 +494,8 @@ class Window(QMainWindow):
         self.folder_button.setToolTip("Open the folder with the ISO")
         self.export_button = button("Export…", self.open_export)
         self.export_button.setToolTip("Write a smaller copy: WBFS or RVZ")
+        self.restore_button = button("Restore ISO…", self.restore_current)
+        self.restore_button.setToolTip("Write the ISO of this compressed game")
         self.damage_button = button("Find the Damage…", self.open_diagnose)
         self.damage_button.setToolTip("Show where this dump is damaged")
         self.repair_button = button("Repair Dump…", self.open_repair)
@@ -463,6 +513,7 @@ class Window(QMainWindow):
         links.addWidget(self.redump_button)
         links.addWidget(self.folder_button)
         links.addWidget(self.export_button)
+        links.addWidget(self.restore_button)
         links.addStretch()
         side = QVBoxLayout()
         side.setSpacing(10)
@@ -575,8 +626,32 @@ class Window(QMainWindow):
         except DumpError as error:
             QMessageBox.warning(self, "Cannot Open the ISO", str(error))
 
+    def show_library(self, games: list[Game]) -> None:
+        """Show the games of the library after the dumps that are open."""
+        selected = self.current()
+        dumps = [dump for dump in self.dumps if self.key(dump) not in self.from_library]
+        if not games and len(dumps) == len(self.dumps):
+            return
+        there, added = {self.key(dump) for dump in dumps}, set()
+        for game in games:
+            dump = game.as_dump()
+            key = self.key(dump)
+            if key in there:
+                continue
+            dumps.append(dump)
+            added.add(key)
+            self.stages[key] = "verify"  # the step that failed, if the file is damaged
+            self.results.pop(key, None)
+            if game.outcome:
+                self.results[key] = game.outcome
+        self.set_dumps(dumps)
+        self.from_library = added
+        for row, dump in enumerate(dumps):
+            if selected and self.key(dump) == self.key(selected):
+                self.table.selectRow(row)
+
     def set_dumps(self, dumps: list[Dump]) -> None:
-        self.dumps = dumps
+        self.dumps, self.from_library = dumps, set()
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.setRowCount(len(dumps))
@@ -585,7 +660,7 @@ class Window(QMainWindow):
                       gigabytes(dump.size), "")
             for column, value in enumerate(values):
                 self.table.setItem(row, column, cell(value))
-            self.update_status(row)
+            self.update_status(row, fit=False)
         self.table.blockSignals(False)
         self.columns.fit()
         self.table.selectRow(0)
@@ -622,7 +697,7 @@ class Window(QMainWindow):
         self.table.item(row, 0).setCheckState(
             Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
 
-    def update_status(self, row: int) -> None:
+    def update_status(self, row: int, fit: bool = True) -> None:
         dump = self.dumps[row]
         outcome = self.results.get(self.key(dump))
         text, state = status(outcome)
@@ -634,7 +709,8 @@ class Window(QMainWindow):
         item.setText(text)
         item.setToolTip(text)
         item.setForeground(QColor(STATES[state][0]))
-        self.columns.fit()
+        if fit:
+            self.columns.fit()
         game = self.table.item(row, 0)
         if len(self.dumps) > 1 and self.can_start(dump):
             if game.data(Qt.ItemDataRole.CheckStateRole) is None:
@@ -662,7 +738,7 @@ class Window(QMainWindow):
             self.notes.clear()
             return
         header, info = dump.header, dump.info
-        files = ["Finished ISO"] if dump.check_only else [
+        files = [f"Finished {dump.kind}"] if dump.check_only else [
             "Parts deleted" if dump.parts_deleted else plural(len(dump.parts), "part"),
             "BCA" if dump.bca else "no BCA", "dumpinfo" if info else "no dumpinfo"]
         self.title.setText(dump.title)
@@ -694,13 +770,13 @@ class Window(QMainWindow):
             states[1] = "warn"
 
         whole = is_in_place(dump, dump.folder)
-        texts = ["Use the ISO as it is" if whole else "Merge the parts",
+        texts = [f"Use the {dump.kind} as it is" if whole else "Merge the parts",
                  f"Compare with dumpinfo ({names or 'no checksums'})", "Look it up in Redump"]
         if done:
             texts[0] = (f"{result.iso.name} is already whole" if result.iso in dump.parts
                         else f"Merged into {result.iso.name}")
         elif states[0] == "ok":
-            texts[0] = "The ISO is already whole" if whole else "Parts merged"
+            texts[0] = f"The {dump.kind} is already whole" if whole else "Parts merged"
         if dump.check_only:
             texts[1] = "Checksums calculated" if states[1] == "ok" else "Calculate the checksums"
         elif states[1] == "ok":
@@ -730,13 +806,15 @@ class Window(QMainWindow):
             notes.append("Could not delete:\n" + "\n".join(self.not_deleted[key]))
         self.notes.setText("\n\n".join(notes))
         # Not useful for a region copy or a modified ISO, but this cannot tell them apart.
-        damaged = isinstance(result, HashMismatch) or (
-            done and not result.dumpinfo_match and result.redump.status == "no_match")
+        # A compressed game often has less data than the disc.
+        damaged = dump.kind == "ISO" and isinstance(result, HashMismatch) or (
+            done and dump.kind == "ISO" and not result.dumpinfo_match and result.redump.status == "no_match")
         self.damage_button.setVisible(damaged and not diagnose.why_not(dump))
         self.repair_button.setVisible(damaged)
         self.redump_button.setVisible(done)
         self.folder_button.setVisible(done)
-        self.export_button.setVisible(done and result.iso.is_file())
+        self.export_button.setVisible(done and dump.kind == "ISO" and result.iso.is_file())
+        self.restore_button.setVisible(dump.kind != "ISO")
 
     ###########
     # Merging #
@@ -760,23 +838,29 @@ class Window(QMainWindow):
         checking = bool(targets) and all(dump.check_only for dump in targets)
         text = "Check with Redump" if checking else "Merge and Verify"
         if len(targets) > 1:
-            text = (f"Check {len(targets)} ISOs" if checking
+            isos = all(dump.kind == "ISO" for dump in targets)
+            text = (f"Check {len(targets)} {'ISOs' if isos else 'Games'}" if checking
                     else f"Merge and Verify {len(targets)} Games")
         self.merge_button.setText("Cancel" if busy else text)
         self.merge_button.setEnabled(busy or bool(targets and not self.scanning))
         result = self.results.get(self.key(dump)) if dump else None
-        self.export_action.setEnabled(not busy and isinstance(result, Result))
+        self.export_action.setEnabled(not busy and isinstance(result, Result)
+                                      and dump.kind == "ISO")
+        self.restore_button.setEnabled(not busy)
         self.damage_action.setEnabled(not busy and dump is not None
                                       and not diagnose.why_not(dump))
         if dump is None:
             for widget in (self.redump_button, self.folder_button, self.export_button,
-                           self.damage_button, self.repair_button):
+                           self.restore_button, self.damage_button, self.repair_button):
                 widget.hide()
 
     def toggle_merge(self) -> None:
         if self.cancel:
             self.cancel.set()
             self.merge_button.setEnabled(False)
+            return
+        if any(dump.kind != "ISO" for dump in self.targets()) and not tool_allowed(
+                self, self.settings["online"]):
             return
         try:
             jobs = plan(self.targets(), self.ask_folder)
@@ -983,8 +1067,11 @@ class Window(QMainWindow):
 
     def open_library(self) -> None:
         dialog = LibraryDialog(self, self.settings["library"], self.settings["online"],
-                               self.settings["library_view"])
+                               self.settings["library_view"], self.settings["parallel_covers"])
+        dialog.listed.connect(self.show_library)
         dialog.exec()
+        if dialog.games:
+            self.show_library(dialog.games)  # with the new results
         if (dialog.folder, dialog.view) != (self.settings["library"],
                                             self.settings["library_view"]):
             self.settings.update(library=dialog.folder, library_view=dialog.view)
@@ -999,10 +1086,19 @@ class Window(QMainWindow):
     def open_restore(self, game: Game | None = None) -> None:
         RestoreDialog(self, self.settings["library"], self.settings["online"], game).exec()
 
+    def restore_current(self) -> None:
+        try:
+            self.open_restore(open_game(self.current().parts[0]))
+        except DumpError as error:
+            QMessageBox.warning(self, "Cannot Restore the ISO", str(error))
+
     def open_repair(self) -> None:
         """Starts with the selected dump and the others of the same disc in the list."""
         dump = self.current()
-        same = [d for d in self.dumps if d is not dump and not d.parts_deleted
+        if dump and dump.kind != "ISO":
+            dump = None
+        same = [d for d in self.dumps if dump and d is not dump and not d.parts_deleted
+                and d.kind == "ISO"
                 and (d.header.game_id, d.header.disc_number)
                 == (dump.header.game_id, dump.header.disc_number)]
         first = [dump] if dump and not dump.parts_deleted else []
@@ -1021,7 +1117,8 @@ class Window(QMainWindow):
     def open_region(self) -> None:
         dump = self.current()
         result = self.results.get(self.key(dump)) if dump else None
-        merged = result if isinstance(result, Result) and result.iso.is_file() else None
+        merged = result if (isinstance(result, Result) and dump.kind == "ISO"
+                            and result.iso.is_file()) else None
         RegionDialog(self, self.settings["last_folder"], self.settings["online"], merged).exec()
 
     def open_export(self) -> None:
@@ -1034,12 +1131,7 @@ class Window(QMainWindow):
         ExportDialog(self, result, self.settings["online"]).exec()
 
     def open_settings(self) -> None:
-        dialog = SettingsDialog(self, self.settings)
-        if dialog.exec():
-            self.settings["theme"] = dialog.theme.currentData()
-            self.settings["online"] = dialog.online.isChecked()
-            self.save_settings()
-            apply_theme(self.app, self.settings["theme"])
+        SettingsDialog(self, self.settings).exec()
         self.art.forget()  # the pictures may be deleted
         self.show_dump()
 
@@ -1113,6 +1205,7 @@ def main() -> int:
     app.setStyle("Fusion")
     use_inter(app)
     use_icon(app)
+    records.start()
     window = Window(app)
     window.show()
     return app.exec()

@@ -8,10 +8,10 @@ from pathlib import Path
 from threading import Event
 
 from . import export, records
-from .dump import (DiscHeader, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
+from .dump import (DiscHeader, Dump, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
                    read_header)
-from .merge import HashMismatch, Progress, file_stamp, hash_file
-from .online import check_redump
+from .merge import HashMismatch, Progress, Result, file_stamp, hash_file
+from .online import RedumpResult, check_redump
 
 #######################
 # Formats and results #
@@ -70,6 +70,24 @@ class Game:
     def needs_tool(self) -> bool:
         """To compare it with Redump. To verify it, every file but an ISO does."""
         return self.kind != "ISO" and (self.damaged or not (self.record and self.record.hashes))
+
+    def as_dump(self) -> Dump:
+        """The same game for the main window, where it can only be checked."""
+        dump = Dump(self.title, [self.path], header=self.header, check_only=True, kind=self.kind)
+        dump.part_sizes = [self.size]
+        return dump
+
+    @property
+    def outcome(self) -> Result | HashMismatch | None:
+        """The result of the last check, like the one of a merge. None if there is no result."""
+        if self.damaged:
+            return HashMismatch(f"{self.path.name} is damaged: its data is not the same as the "
+                                "last time. Replace it with a good copy.")
+        if self.status[1] == "todo":
+            return None
+        return Result(self.path, self.record.hashes, None,
+                      RedumpResult(self.record.status, self.record.name, "checked before"),
+                      (self.path,), self.stamp)
 
 
 ######################
@@ -214,8 +232,7 @@ def verify(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
         if known and (not hashes or any(hashes[k] != known[k] for k in hashes.keys() & known)):
             game.record = records.Record(known, "damaged", game.record.name)
             records.remember(game.stamp, game.header.game_id, game.record)
-            raise HashMismatch(f"{game.path.name} is damaged: its data is not the same as "
-                               "the last time. Replace it with a good copy.")
+            raise game.outcome
         _look_up(game, {**known, **hashes}, progress, online)
     except OSError as error:
         raise DumpError(f"Read error: {error.strerror or error}") from error

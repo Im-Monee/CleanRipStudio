@@ -84,6 +84,8 @@ class Partition:
 
 def why_not(dump: Dump) -> str:
     """Why this dump cannot be examined, or ""."""
+    if dump.kind != "ISO":
+        return "Only an ISO can be examined. Restore the ISO of this game first."
     if dump.header.system == "gc":
         return "GameCube discs have no checksums inside, so the damage cannot be located."
     if dump.header.system != "wii":

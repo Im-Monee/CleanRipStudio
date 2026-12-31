@@ -19,8 +19,11 @@ USER_AGENT = f"{APP}/{__version__}"
 # delete_parts: "ask", "delete" or "keep" the .part files after a perfect merge.
 # library: the folder with the games, where the SD card is imported to.
 # library_view: "list" or "covers".
+# parallel_covers: how many are downloaded at the same time. 0: all of them.
+# keep_results: the Redump results stay after the program closes.
 DEFAULTS = {"theme": "system", "last_folder": "", "online": True, "delete_parts": "ask",
-            "library": "", "library_view": "list", "import_format": "iso", "keep_iso": True}
+            "library": "", "library_view": "list", "import_format": "iso", "keep_iso": True,
+            "parallel_covers": 4, "keep_results": False}
 
 
 ###########
@@ -66,6 +69,7 @@ def load() -> dict:
         settings["library_view"] = "list"
     if settings["import_format"] not in ("iso", "wbfs", "rvz"):
         settings["import_format"] = "iso"
+    settings["parallel_covers"] = max(0, settings["parallel_covers"])
     return settings
 
 

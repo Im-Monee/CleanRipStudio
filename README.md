@@ -53,7 +53,7 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 | **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies, and exports them |
 | **Find the damage** | shows which places of a bad Wii dump are damaged and in which `.part` file |
 | **Repair a dump** | makes one good ISO from two or more dumps of the same disc that are damaged in different places |
-| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. |
+| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. The same games are in the main window too. |
 | **Game details** | year, developer, genre, players, and story of each game, from GameTDB |
 | **Find duplicates** | shows the games you have more than once and how much space you can free. One good copy always stays. |
 | **Verify the library** | reads your files again and tells you if one went bad on the drive |

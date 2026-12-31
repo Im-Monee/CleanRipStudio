@@ -3,7 +3,7 @@ import zlib
 
 import pytest
 
-from cleanripstudio import cli, config, dump, merge, online, region
+from cleanripstudio import cli, config, dump, merge, online, records, region
 
 ID = b"SB4P01"
 
@@ -14,6 +14,7 @@ def isolated(tmp_path, monkeypatch):
         monkeypatch.setenv(name, str(tmp_path / "home" / name))
     monkeypatch.setattr(online, "cache_dir", lambda: tmp_path / "cache")
     monkeypatch.setattr(config, "config_file", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(records, "_session", {})
     monkeypatch.setattr(online, "_get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
 
 

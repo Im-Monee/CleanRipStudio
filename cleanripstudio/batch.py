@@ -12,6 +12,7 @@ from . import export, library
 from .dump import Dump, DumpError, gigabytes, plural, safe_name
 from .merge import (Cancelled, OutputError, Progress, Result, check_output, is_in_place,
                     file_stamp, output_path, run)
+from .online import RedumpResult
 from .records import Record, remember
 
 
@@ -158,6 +159,24 @@ def _export(job: Job, progress: Progress, cancel: Event) -> None:
             pass  # the copy is ready, and one file too many does no harm
 
 
+def _check(dump: Dump, progress: Progress, cancel: Event, online: bool) -> Result:
+    """Look a finished game up in Redump, also a compressed one or one that went bad."""
+    game = library.open_game(dump.parts[0])
+    if game.needs_tool and not export.tool_ready():
+        export.download_tool()
+    library.check(game, progress, cancel, online)
+    redump = RedumpResult(game.record.status, game.record.name, "Redump list")
+    return Result(game.path, game.record.hashes, None, redump, (game.path,), game.stamp)
+
+
+def _known_as_damaged(dump: Dump) -> bool:
+    """Reading such a file as if it were new would hide that it went bad."""
+    try:
+        return dump.check_only and library.open_game(dump.parts[0]).damaged
+    except DumpError:
+        return False
+
+
 def run_all(jobs: list[Job], progress: Progress, cancel: Event, online: bool,
             started: Callable[[Job], None] = lambda job: None,
             finished: Callable[[Job], None] = lambda job: None) -> None:
@@ -169,7 +188,10 @@ def run_all(jobs: list[Job], progress: Progress, cancel: Event, online: bool,
             return
         started(job)
         try:
-            job.outcome = run(job.dump, job.folder, progress, cancel, job.overwrite, online)
+            if job.dump.kind != "ISO" or _known_as_damaged(job.dump):
+                job.outcome = _check(job.dump, progress, cancel, online)
+            else:
+                job.outcome = run(job.dump, job.folder, progress, cancel, job.overwrite, online)
         except KeyboardInterrupt:  # Ctrl+C on the command line
             cancel.set()
             job.outcome = Cancelled()

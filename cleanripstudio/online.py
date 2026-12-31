@@ -157,19 +157,26 @@ def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
 # Covers #
 ##########
 
-def find_art(header: DiscHeader, kinds: tuple[str, ...], online: bool = True) -> bytes:
-    """Return the PNG of the first kind that exists, or b""."""
+def find_art(header: DiscHeader, kinds: tuple[str, ...], online: bool = True,
+             strict: bool = False) -> bytes:
+    """Return the PNG of the first kind that exists, or b"".
+
+    With strict, raise OSError if nothing was found because something went wrong.
+    """
+    failed = None
     for kind in kinds:
         try:
             if data := artwork(header, kind, online):
                 return data
-        except OSError:
-            pass  # the saved copy cannot be read or written
+        except OSError as error:
+            failed = error
+    if strict and failed:
+        raise failed
     return b""
 
 
 def artwork(header: DiscHeader, kind: str, online: bool = True) -> bytes | None:
-    """Return the PNG for one kind of picture, or None."""
+    """Return the PNG for one kind of picture, or None. OSError if that cannot be known."""
     game_id = header.game_id
     if len(game_id) != 6 or not (game_id.isascii() and game_id.isalnum()):
         return None
@@ -184,9 +191,9 @@ def artwork(header: DiscHeader, kind: str, online: bool = True) -> bytes | None:
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 continue
-            return None
-        except (OSError, ValueError, http.client.HTTPException):
-            return None
+            raise
+        except (ValueError, http.client.HTTPException) as error:
+            raise OSError(str(error)) from error
         if data.startswith(b"\x89PNG"):
             _write(cached, data)
             return data

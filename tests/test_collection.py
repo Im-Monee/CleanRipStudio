@@ -2,6 +2,8 @@
 
 import io
 import os
+import threading
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -181,14 +183,14 @@ def test_wall_of_covers(tmp_path, window, sizes, gametdb):
     dialog.wall_button.click()
     assert dialog.wall_button.isChecked() and not dialog.list_button.isChecked()
     assert dialog.wall.isVisible() and not dialog.table.isVisible() and dialog.view == "covers"
-    settle(window, lambda: len(dialog.wall.pictures) == 2)
+    settle(window, lambda: dialog.wall.states == {"SB4P01": "offer", "GM8P01": "offer"})
     assert gametdb == [] and dialog.covers_button.isVisible()  # only when asked
     dialog.search.setText("cube")
     assert [dialog.wall.isRowHidden(row) for row in (0, 1)] == [False, True]
     dialog.covers_button.click()
-    wait(dialog)
-    settle(window, lambda: dialog.wall.pictures["GM8P01"])
-    assert not dialog.wall.pictures["SB4P01"] and not dialog.covers_button.isVisible()
+    settle(window, lambda: dialog.wall.pictures.get("GM8P01"))
+    assert dialog.wall.states["SB4P01"] == "offer" and not dialog.covers_button.isVisible()
+    assert dialog.art.cover.state == "ready"  # beside the wall too
     dialog.search.clear()
     dialog.wall.setCurrentRow(1)
     assert dialog.current().title == "Known"
@@ -197,6 +199,158 @@ def test_wall_of_covers(tmp_path, window, sizes, gametdb):
     dialog.list_button.click()
     assert dialog.table.isVisible() and not dialog.wall.isVisible() and dialog.view == "list"
     dialog.close()
+
+
+def test_covers_arrive_one_by_one(tmp_path, window, sizes, gametdb, monkeypatch):
+    """Every arrow turns into an animation at once, and only some covers download together."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from cleanripstudio import art, wall
+    monkeypatch.setattr(library, "_header", lambda path, kind: dump.DiscHeader(
+        path.stem, "wii", path.stem))
+    ids = [f"AB{n}P01" for n in range(6)]
+    for name in ids:
+        disc_image(tmp_path / f"{name}.iso")
+    gate, lock, running, most = threading.Semaphore(0), threading.Lock(), [0], [0]
+    picture = paper("lime", "white", "blue")
+
+    def get(url, *_):
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        gate.acquire()
+        with lock:
+            running[0] -= 1
+        if "AB1P01" in url:
+            raise OSError("offline")
+        if "AB2P01" in url:
+            raise urllib.error.HTTPError(url, 404, "", {}, None)
+        return picture
+    monkeypatch.setattr(online, "_get", get)
+    dialog = open_library(window, tmp_path, True, "covers")
+    shown = dialog.wall
+    settle(window, lambda: list(shown.states.values()) == ["offer"] * 6)
+    shown.parallel = 1
+    place = wall.cover_place(shown.visualRect(shown.model().index(0, 0)).toRectF())
+    arrow = art.arrow_place(place)[0].toPoint()
+    QTest.mouseClick(shown.viewport(), Qt.MouseButton.LeftButton, pos=arrow)
+    assert shown.states["AB0P01"] == dialog.art.cover.state == "loading"
+    dialog.covers_button.click()
+    assert list(shown.states.values()) == ["loading"] * 6
+    assert dialog.stop_button.isVisible() and not dialog.covers_button.isVisible()
+    gate.release()
+    settle(window, lambda: "AB0P01" in shown.pictures)
+    assert list(shown.states.values())[1:] == ["loading"] * 5 and most == [1]
+    assert dialog.art.cover.state == "ready" and "1 of 6" in dialog.progress.format()
+    dialog.stop_button.click()
+    assert list(shown.states.values())[2:] == ["offer"] * 4
+    shown.parallel = 0
+    gate.release(3)  # this one tries every kind of cover
+    settle(window, lambda: not shown.downloading)
+    assert shown.states["AB1P01"] == "offer" and "1 cover could not" in dialog.progress.format()
+    dialog.covers_button.click()
+    settle(window, lambda: running == [5])
+    gate.release(50)
+    settle(window, lambda: not shown.downloading)
+    assert most == [5] and sorted(shown.pictures) == [ids[0], *ids[3:]]
+    assert shown.states["AB2P01"] == "missing"
+    dialog.close()
+
+
+def test_library_games_are_in_the_main_window(tmp_path, window, sizes, monkeypatch):
+    disc_image(tmp_path / "games/Known.iso")
+    compressed(tmp_path / "games", sizes)
+    make(tmp_path / "sd")
+    window.set_dumps(dump.scan(tmp_path / "sd"))
+    games = library.scan(tmp_path / "games")
+    for game, status in zip(games, ("no_match", "match", "damaged")):
+        remember(game, "a", status)
+    games = library.scan(tmp_path / "games")
+    window.show_library(games)
+    table = window.table
+    assert window.current().title == dump.scan(tmp_path / "sd")[0].title
+    names = [table.item(row, 0).text() for row in range(table.rowCount())]
+    assert names[1:] == [game.title for game in games]
+    results = [table.item(row, 4).text() for row in range(1, 4)]
+    assert results == ["Not in Redump", "Redump match", "Error"]
+    for row, dumped in enumerate(window.dumps):
+        table.selectRow(row)
+        assert window.restore_button.isVisible() == (dumped.kind != "ISO")
+        assert not window.export_button.isVisible() or dumped.kind == "ISO"
+        assert not window.repair_button.isVisible() or dumped.kind == "ISO"
+        window.app.processEvents()
+        assert clipped(window) == []
+    window.show_library(games)  # again: nothing is there twice
+    assert table.rowCount() == 4
+    window.show_library([])
+    assert table.rowCount() == 1
+
+
+def test_main_window_checks_a_compressed_game(tmp_path, window, sizes, monkeypatch):
+    from cleanripstudio import export
+    compressed(tmp_path, sizes)
+    [game] = [g for g in library.scan(tmp_path) if g.kind == "RVZ"]
+    monkeypatch.setattr(export, "tool_ready", lambda: True)
+    monkeypatch.setattr(export, "hash_image", lambda *a: {"crc32": "0", "sha1": "0"})
+    monkeypatch.setattr(library, "check_redump",
+                        lambda *a: online.RedumpResult("match", "Other", "list"))
+    window.show_library([game])
+    assert window.merge_button.text() == "Check with Redump"
+    window.toggle_merge()
+    wait(window)
+    assert window.table.item(0, 4).text() == "Redump match"
+    assert library.open_game(game.path).status[0] == "Redump match"
+
+
+# Settings
+
+
+def test_settings_are_saved_at_once(tmp_path, window):
+    from cleanripstudio import config
+    dialog = window.gui.SettingsDialog(window, window.settings)
+    dialog.show()
+    dialog.theme.setCurrentIndex(dialog.theme.findData("dark"))
+    dialog.online.setChecked(True)
+    dialog.parallel.setCurrentIndex(dialog.parallel.findData(0))
+    saved = config.load()
+    assert (saved["theme"], saved["online"], saved["parallel_covers"]) == ("dark", True, 0)
+    assert clipped(dialog) == []
+    dialog.keep.setChecked(True)
+    assert config.load()["keep_results"] and clipped(dialog) == []
+    dialog.close()
+
+
+def test_results_are_kept_only_if_wanted(tmp_path, sizes, monkeypatch, capsys):
+    from cleanripstudio import config
+    for name in ("A", "B"):
+        disc_image(tmp_path / f"{name}.iso")
+    os.utime(tmp_path / "B.iso", (1, 1))
+
+    def results(restart=True):
+        if restart:
+            monkeypatch.setattr(records, "_session", {})
+            records.start()
+        return [game.status[0] for game in library.scan(tmp_path)]
+    first, second = library.scan(tmp_path)
+    remember(first, "a")
+    remember(second, "b", "damaged")
+    assert results(restart=False) == ["Redump match", "Damaged"]
+    assert results() == ["Not checked", "Damaged"]
+    assert library.scan(tmp_path)[0].record.hashes["sha1"] == "a"  # for Verify Files
+    remember(first, "a")
+    left = answer(monkeypatch, "13", "0")  # keep them from now on
+    assert cli.main([]) == 0 and next(left, None) is None and config.load()["keep_results"]
+    assert results() == ["Redump match", "Damaged"]
+    records.keep_results(False)
+    config.save({**config.load(), "keep_results": False})
+    assert results(restart=False) == ["Redump match", "Damaged"]
+    assert results() == ["Not checked", "Damaged"]
+
+
+def test_sizes_are_in_the_unit_that_fits():
+    assert [dump.file_size(n) for n in (1, 1000, 2698, 5 * 1024**2, 3 * 1024**3, 1024**4)] == [
+        "1 byte", "1000 bytes", "2.6 KB", "5.0 MB", "3.0 GB", "1.0 TB"]
 
 
 def test_window_details(tmp_path, window, sizes, gametdb):

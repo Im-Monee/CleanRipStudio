@@ -8,10 +8,11 @@ import threading
 from pathlib import Path
 from threading import Event
 
-from . import (__version__, card, config, details, diagnose, duplicates, export, library, region,
-               repair, restore)
+from . import (__version__, card, config, details, diagnose, duplicates, export, library, records,
+               region, repair, restore)
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
-from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, plural, scan, scan_isos
+from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, plural, scan,
+                   scan_isos)
 from .merge import (Cancelled, HashMismatch, OutputError, Result, check_folder,
                     deletable_parts, delete_parts, is_in_place, run)
 from .online import RELEASE_PAGE, newer_version
@@ -830,9 +831,12 @@ def menu(settings: dict) -> int:
               f"9. Repair a dump: combine two or more damaged ones\n"
               f"10. Restore the ISO of an RVZ, WBFS, WIA, or CISO file\n"
               f"11. Internet access: {'on' if settings['online'] else 'off'}\n"
-              f"12. Reset saved choices (delete parts: {settings['delete_parts']})\n0. Exit")
+              f"12. Reset saved choices (delete parts: {settings['delete_parts']})\n"
+              f"13. Keep the Redump results after the program closes: "
+              f"{'on' if settings['keep_results'] else 'off'} ({file_size(records.size())})\n"
+              f"0. Exit")
         try:
-            choice = ask_number(12)
+            choice = ask_number(13)
             if choice == 0:
                 return 0
             if choice == 1:
@@ -862,8 +866,11 @@ def menu(settings: dict) -> int:
                     restore_iso(path, settings)
             elif choice == 11:
                 settings["online"] = not settings["online"]
-            else:
+            elif choice == 12:
                 settings["delete_parts"] = "ask"
+            else:
+                records.keep_results(not settings["keep_results"])
+                settings["keep_results"] = not settings["keep_results"]
             config.save(settings)
         except DumpError as error:
             print(f"ERROR: {error}")
@@ -944,6 +951,7 @@ def main(argv: list[str]) -> int:
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
     settings = config.load()
+    records.start()
     if not args.command:
         return menu(settings)
     try:
