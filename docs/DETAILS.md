@@ -22,12 +22,39 @@ places are wrong and in which `.part` file.
 * The place is exact to 1 KB, or to 32 KB if the checksums themselves are damaged.
 * It needs as much free space as the ISO for a while because the data has to be decrypted first.
 * GameCube discs have no such checksums.
-* It finds the damage, but it cannot repair it.
+* It only finds the damage. To repair it, you need another dump of the disc: see below.
+
+## Repair a dump
+
+*Tools > Repair Dump*. If a disc is scratched, each dump of it is often damaged in other places. This takes the good
+data from two or more dumps of the same disc and makes one good ISO. The dumps are only read. They
+can be CleanRip folders or ISOs.
+
+* **Wii:** where the dumps differ, the checksums on the disc show which one is right. This is done
+  in blocks of 32 KB. A block that is damaged in every dump cannot be repaired: clean the disc,
+  dump it again, and add that dump too.
+* **GameCube, and the few parts of a Wii disc without checksums:** the possible combinations are
+  tried until the whole disc is one that Redump knows. This needs the Redump list and works if the
+  dumps differ in up to about 20 places.
+* The ISO is read back and looked up in Redump. If Redump does not know it, it is saved only if it
+  is identical to a dumpinfo file, or if all the data with checksums on a Wii disc is right. The
+  program then says what is not certain. In every other case, nothing is saved.
+* If the dumps are identical, there is nothing to combine: the disc could not be read in the same
+  places each time.
+* It needs as much free space as one ISO.
 
 ## Library
 
 *Tools > Library*. Lists the games of a folder and those inside it. *Check with Redump* works on the games you check.
 The result is remembered, even if you rename or move the file.
+
+* **Search and filters:** by name or ID, console, region, and result. The line above the list shows
+  the number and the total size of the games that are shown.
+* **Verify Files** reads the files again and compares them with the checksums of the last time. If
+  the data changed but the date of the file did not, the file went bad on the drive and is marked
+  as *Damaged*. The first time, the checksums are only saved. Without check marks, it verifies all
+  the games that are shown.
+* A file that a program changed has a new date, so it counts as a new file, not as a damaged one.
 
 Many programs leave unused data out of WBFS files. Such a file is not in Redump, but the game can
 still be fine.
@@ -67,13 +94,24 @@ that was modified, trimmed, or converted to another region is not in Redump.
 * **WBFS** is for USB loaders on the Wii. It is not available for GameCube games.
 * **RVZ** is for the Dolphin emulator.
 
-The work is done by [nodtool](https://github.com/encounter/nod), here and in *Find the Damage* and
-the library. The first time, the program
+The work is done by [nodtool](https://github.com/encounter/nod), here and in *Restore ISO*, *Find the
+Damage*, *Repair Dump*, and the library. The first time, the program
 asks to download it (about 3.5 MB) and runs it only if its SHA-256 is the expected one. After
 writing, the whole game is read back from the copy, and its checksums must be those of the ISO.
 If not, the copy is deleted.
 
 A WBFS file over 4 GB does not fit on a FAT32 drive, and the program does not split it.
+
+## Restore ISO
+
+*Tools > Restore ISO*, or the button in the library. Writes the ISO of an RVZ, WBFS, WIA, or CISO file, which stays as
+it is.
+
+* The ISO is read back. It must have the same checksums as the compressed file, or as the file had
+  when it was checked before. If not, the ISO is deleted.
+* It is then looked up in Redump. It matches if the compressed file was made from a full ISO, as
+  *Export* does. If another program left out the unused data, the ISO works the same, but
+  that data cannot be restored and the ISO is not in Redump.
 
 ## Convert region
 
@@ -92,11 +130,15 @@ On Windows, use `CleanRipStudio-cli.exe`; on Linux, `./start-linux.sh`:
 
     ./start-linux.sh import -o ~/Games --format rvz -y
     ./start-linux.sh diagnose /media/sd/cleanrip/dumps/GAME
+    ./start-linux.sh repair /media/sd/dumps/FIRST /media/sd/dumps/SECOND -o ~/ISOs -y
     ./start-linux.sh library ~/Games --check
+    ./start-linux.sh library ~/Games --verify -y
+    ./start-linux.sh library ~/Games --search mario --console wii --region europe --result match
     ./start-linux.sh list /media/sd
     ./start-linux.sh merge /media/sd -o ~/ISOs -y
     ./start-linux.sh check ~/ISOs
     ./start-linux.sh export ~/ISOs/GAME.iso rvz -y
+    ./start-linux.sh restore ~/Games/GAME.rvz -o ~/ISOs -y
     ./start-linux.sh region ~/ISOs/GAME.iso usa -y
 
 `-y` answers yes to every question, including the download of nodtool. `merge -y` never deletes the
@@ -105,6 +147,7 @@ parts unless you add `--delete-parts`. `--offline` uses no internet.
 `import` finds the SD card by itself or takes its folder: `import /media/sd -o ~/Games`.
 
 The exit code is 0 only if everything worked. For `diagnose`, it means that no damage was found. For `check`, it means that every ISO is in Redump.
+For `library --verify`, it means that every file is intact. For `repair`, it means that Redump or dumpinfo confirms the ISO.
 
 ## Internet
 

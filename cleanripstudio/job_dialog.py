@@ -13,7 +13,8 @@ from .merge import Cancelled
 from .widgets import Dialog
 
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
-          "verify": "Reading", "redump": "Checking Redump"}
+          "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
+          "merge": "Writing", "restore": "Restoring"}
 
 
 ##########################

@@ -88,7 +88,7 @@ def plan(dumps: list[Dump], ask_folder: Callable[[Dump, Path, OutputError], Path
 def _same_game(dump: Dump, game: library.Game) -> bool:
     """True if the checksums in dumpinfo are those of this file, whatever its name is."""
     expected = dump.info.hashes if dump.info else {}
-    found = game.record.hashes if game.record else {}
+    found = game.record.hashes if game.record and not game.damaged else {}
     both = expected.keys() & found.keys()
     return bool(both) and all(expected[k] == found[k] for k in both)
 

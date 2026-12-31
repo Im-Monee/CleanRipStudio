@@ -34,7 +34,7 @@
 CleanRip Studio takes the Wii and GameCube dumps that
 [CleanRip](https://github.com/emukidid/cleanrip) writes to an SD card. It joins the parts, proves
 that every byte is right, and saves the games in the format you want. If a Wii dump is damaged,
-it shows where. It works on Windows and Linux, with a window or with a numbered menu.
+it shows where, and it can combine two damaged dumps into a good one. It works on Windows and Linux, with a window or with a numbered menu.
 
 ![The main window with four games, a cover, and a disc](docs/window.png)
 
@@ -52,11 +52,14 @@ it shows where. It works on Windows and Linux, with a window or with a numbered 
 |---|---|
 | **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies, and exports them |
 | **Find the damage** | shows which places of a bad Wii dump are damaged and in which `.part` file |
-| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO |
+| **Repair a dump** | makes one good ISO from two or more dumps of the same disc that are damaged in different places |
+| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters. |
+| **Verify the library** | reads your files again and tells you if one went bad on the drive |
 | **Merge and verify** | joins the parts and compares the ISO with every checksum in `-dumpinfo.txt`, then with Redump |
 | **Several games** | select the games you want, or the whole SD card. They run one after another, with a summary at the end. |
 | **Check ISOs** | looks up ISOs you already have in Redump without changing them |
 | **Export** | writes a smaller copy: WBFS for USB loaders or RVZ for Dolphin. The ISO stays as it is. |
+| **Restore ISO** | turns an RVZ, WBFS, WIA, or CISO file back into an ISO and looks it up in Redump |
 | **Convert region** | writes a copy with a different region lock. The language and the game do not change. |
 
 How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
@@ -127,7 +130,7 @@ CleanRip Studio is under the [GNU General Public License, version 3](LICENSE) or
   [emu_kidid](https://github.com/emukidid/cleanrip) (GPL, version 2 or later).
 - The list of known discs comes from [Redump](https://redump.info), and the covers from
   [GameTDB](https://www.gametdb.com).
-- Exporting, finding the damage, and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
+- Exporting, restoring, finding and repairing the damage, and reading compressed games use [nodtool](https://github.com/encounter/nod) by Luke Street (MIT or Apache 2.0).
   It is not included; the program downloads it after asking you.
 - The window uses Qt for Python and the Inter font. Every license is in
   [licenses/](licenses/README.txt).

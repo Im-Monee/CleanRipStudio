@@ -22,12 +22,15 @@ from .diagnose_dialog import DiagnoseDialog
 from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, part_number, plural, scan
 from .export_dialog import ExportDialog
 from .import_dialog import ImportDialog
+from .library import Game
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
 from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, delete_art,
                      newer_version, saved_art)
 from .region_dialog import RegionDialog
+from .repair_dialog import RepairDialog
+from .restore_dialog import RestoreDialog
 from .steps import STAGES, STATES, Steps, progress_states
 from .widgets import (Columns, Dialog, Text, breakable, cell, fit_rows, side_panel,
                       smallest_size)
@@ -364,8 +367,14 @@ class Window(QMainWindow):
         tools.addSeparator()
         self.export_action = add(tools, "&Export…", self.open_export,
                 "Write a WBFS or RVZ copy of the selected game after it was checked", "Ctrl+E")
+        self.start_actions.append(add(tools, "Restore I&SO…", self.open_restore,
+                "Turn an RVZ, WBFS, WIA, or CISO file back into an ISO"))
+        tools.addSeparator()
         self.damage_action = add(tools, "Find the &Damage…", self.open_diagnose,
                 "Show where the selected Wii dump is damaged")
+        self.start_actions.append(add(tools, "Re&pair Dump…", self.open_repair,
+                "Make one good ISO from two or more damaged dumps of the same disc"))
+        tools.addSeparator()
         self.start_actions.append(add(tools, "Convert &Region…", self.open_region,
                 "Write a copy of an ISO with a different region lock"))
 
@@ -429,6 +438,8 @@ class Window(QMainWindow):
         self.export_button.setToolTip("Write a smaller copy: WBFS or RVZ")
         self.damage_button = button("Find the Damage…", self.open_diagnose)
         self.damage_button.setToolTip("Show where this dump is damaged")
+        self.repair_button = button("Repair Dump…", self.open_repair)
+        self.repair_button.setToolTip("Combine this dump with another one of the same disc")
         # The first steps, shown until a dump is open.
         self.import_button = button("Import SD Card…", self.open_import)
         self.open_button = button("Open CleanRip Folder…", self.open_folder)
@@ -451,7 +462,11 @@ class Window(QMainWindow):
             side.addWidget(widget)
         side.addWidget(self.first_steps)
         side.addLayout(links)
-        side.addWidget(self.damage_button, 0, Qt.AlignmentFlag.AlignLeft)
+        damaged = QHBoxLayout()
+        damaged.addWidget(self.damage_button)
+        damaged.addWidget(self.repair_button)
+        damaged.addStretch()
+        side.addLayout(damaged)
         side.addWidget(self.notes)
         side.addStretch()
         middle = QHBoxLayout()
@@ -708,6 +723,7 @@ class Window(QMainWindow):
         damaged = isinstance(result, HashMismatch) or (
             done and not result.dumpinfo_match and result.redump.status == "no_match")
         self.damage_button.setVisible(damaged and not diagnose.why_not(dump))
+        self.repair_button.setVisible(damaged)
         self.redump_button.setVisible(done)
         self.folder_button.setVisible(done)
         self.export_button.setVisible(done and result.iso.is_file())
@@ -744,7 +760,7 @@ class Window(QMainWindow):
                                       and not diagnose.why_not(dump))
         if dump is None:
             for widget in (self.redump_button, self.folder_button, self.export_button,
-                           self.damage_button):
+                           self.damage_button, self.repair_button):
                 widget.hide()
 
     def toggle_merge(self) -> None:
@@ -965,6 +981,21 @@ class Window(QMainWindow):
         self.show_dump()
         if dialog.export_result:
             ExportDialog(self, dialog.export_result, self.settings["online"]).exec()
+        if dialog.restore_game:
+            self.open_restore(dialog.restore_game)
+
+    def open_restore(self, game: Game | None = None) -> None:
+        RestoreDialog(self, self.settings["library"], self.settings["online"], game).exec()
+
+    def open_repair(self) -> None:
+        """Starts with the selected dump and the others of the same disc in the list."""
+        dump = self.current()
+        same = [d for d in self.dumps if d is not dump and not d.parts_deleted
+                and (d.header.game_id, d.header.disc_number)
+                == (dump.header.game_id, dump.header.disc_number)]
+        first = [dump] if dump and not dump.parts_deleted else []
+        RepairDialog(self, first + same, self.settings["last_folder"],
+                     self.settings["online"]).exec()
 
     def open_diagnose(self) -> None:
         DiagnoseDialog(self, self.current(), self.settings["online"]).exec()

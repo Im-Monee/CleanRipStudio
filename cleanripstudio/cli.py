@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from threading import Event
 
-from . import __version__, card, config, diagnose, export, library, region
+from . import __version__, card, config, diagnose, export, library, region, repair, restore
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
 from .dump import Dump, DumpError, from_iso, from_parts, gigabytes, plural, scan, scan_isos
 from .merge import (Cancelled, HashMismatch, OutputError, Result, check_folder,
@@ -21,7 +21,9 @@ from .online import RELEASE_PAGE, newer_version
 
 STAGES = {"merge": "Writing", "verify": "Verifying", "redump": "Checking Redump",
           "export": "Exporting", "recheck": "Verifying", "decrypt": "Decrypting",
-          "diagnose": "Examining"}
+          "diagnose": "Examining", "compare": "Comparing", "restore": "Restoring"}
+RESULTS = {"match": "match", "no-match": "no_match", "not-checked": "unavailable",
+           "damaged": "damaged"}  # for scripts, and the key of library.STATUS
 MARKS = {"ok": "OK", "warn": "??", "bad": "!!", "todo": "--"}
 
 
@@ -317,6 +319,111 @@ def find_dump(paths: list[Path]) -> Dump:
     return dumps[0]
 
 
+####################
+# Repairing a dump #
+####################
+
+def repair_dumps(paths: list[Path], settings: dict, output: str | None = None,
+                 assume_yes: bool = False, overwrite: bool = False) -> bool:
+    """Make one ISO from several dumps: folders of dumps, or ISOs."""
+    dumps: list[Dump] = []
+    for path in paths:
+        dumps += scan(path) if path.is_dir() else [from_iso(path)]
+    if reason := repair.why_not(dumps):
+        raise DumpError(reason)
+    print()
+    for dump in dumps:
+        print(f"  {dump.title} [{dump.header.game_id or '?'}] - {repair.label(dump)}")
+    target = choose_target(repair.suggested_path(dumps), dumps[0].size, output, assume_yes,
+                           overwrite)
+    if not target:
+        return False
+    if any(dump.header.system == "wii" for dump in dumps):
+        if not tool_allowed(settings, assume_yes):
+            return False
+        get_tool()
+    try:
+        done = repair.repair(dumps, target, print_progress, overwrite=target.exists(),
+                             online=settings["online"])
+    except (KeyboardInterrupt, Cancelled):
+        print("\nCanceled. The unfinished file was deleted.")
+        return False
+    title, lines, text = repair.describe(done)
+    print(f"\n\nSaved: {done.result.iso}\n{title}")
+    for line in lines:
+        print(f"  {line}")
+    good = done.result.redump.status == "match" or done.result.dumpinfo_match is True
+    print(f"[{MARKS['ok' if good else 'warn']}] {text}")
+    return good
+
+
+def choose_target(suggested: Path, size: int, output: str | None, assume_yes: bool,
+                  overwrite: bool) -> Path | None:
+    """Where an ISO goes. None if the user goes back or the file may not be replaced."""
+    target = Path(output).expanduser() if output else suggested
+    while True:
+        if target.suffix.lower() != ".iso":
+            target = target / suggested.name  # a folder was given
+        try:
+            check_folder(target.parent, size)
+            break
+        except OutputError as error:
+            print(f"ERROR: The ISO cannot be saved in {target.parent}. {error}")
+            if assume_yes or not (chosen := ask_path("Save the ISO in another folder")):
+                return None
+            target = chosen
+    print(f"  Output:   {target}")
+    if target.exists() and not overwrite:
+        if assume_yes:
+            print(f"ERROR: {target} already exists. Use --overwrite to replace it.")
+            return None
+        if not ask_yes_no(f"{target.name} already exists. Replace it?"):
+            return None
+    return target
+
+
+def choose_repair(settings: dict) -> None:
+    print("Add two or more dumps of the same disc: the folder of each one, or an ISO file.")
+    paths: list[Path] = []
+    while path := ask_path(f"Dump {len(paths) + 1}"):
+        if path.exists():
+            paths.append(path)
+        else:
+            print("File or folder not found.")
+        if len(paths) > 1 and not ask_yes_no("Add another dump?"):
+            break
+    if paths:
+        repair_dumps(paths, settings)
+
+
+####################
+# Restoring an ISO #
+####################
+
+def restore_iso(source: Path, settings: dict, output: str | None = None,
+                assume_yes: bool = False, overwrite: bool = False) -> bool:
+    """Turn an RVZ, WBFS, WIA or CISO file back into an ISO."""
+    game = library.open_game(source)
+    if game.kind == "ISO":
+        raise DumpError("This file is an ISO already.")
+    print(f"\n{game.title} [{game.header.game_id}]  {game.kind}  {gigabytes(game.size)}")
+    target = choose_target(restore.suggested_path(game), restore.disc_size(game), output,
+                           assume_yes, overwrite)
+    if not target or not tool_allowed(settings, assume_yes):
+        return False
+    get_tool()
+    try:
+        result = restore.restore(game, target, print_progress, overwrite=target.exists(),
+                                 online=settings["online"])
+    except (KeyboardInterrupt, Cancelled):
+        print("\nCanceled. The unfinished ISO was deleted.")
+        return False
+    print(f"\n\nSaved: {result.iso}")
+    print(f"[{MARKS['ok' if result.redump.status == 'match' else 'warn']}] "
+          f"{restore.describe(result)[1]}")
+    return True
+
+
 ########################
 # Importing an SD card #
 ########################
@@ -382,33 +489,60 @@ def choose_import(settings: dict) -> None:
 # Library #
 ###########
 
-def show_library(folder: Path, settings: dict, check: bool = False,
-                 assume_yes: bool = False) -> bool:
-    """List the games in a folder. True if, after a check, all of them are in Redump."""
-    games = library.scan(folder)
-    if not games:
+def show_library(folder: Path, settings: dict, check: bool = False, assume_yes: bool = False,
+                 verify: bool = False, wanted: library.Filter | None = None) -> bool:
+    """List the games in a folder.
+
+    True if, after a check, all of them are in Redump, or, after verifying, all are intact.
+    """
+    every = library.scan(folder)
+    if not every:
         raise DumpError("No games found there.")
-    if check:
-        if any(game.needs_tool for game in games):
+    games = [game for game in every if wanted is None or wanted.shows(game)]
+    good = True
+    if check or verify:
+        if any(game.kind != "ISO" if verify else game.needs_tool for game in games):
             if not tool_allowed(settings, assume_yes):
                 return False
             get_tool()
         for number, game in enumerate(games, 1):
             print(f"\n[{number}/{len(games)}] {game.title}")
             try:
-                library.check(game, print_progress, Event(), settings["online"])
+                job = library.verify if verify else library.check
+                job(game, print_progress, Event(), settings["online"])
             except DumpError as error:
                 print(f"\nERROR: {error}")
+                good = False
             except (KeyboardInterrupt, Cancelled):
                 print("\nCanceled.")
+                good = False
                 break
     print()
     for game in games:
         text, state = game.status
         print(f"  [{MARKS[state]}] {game.title} [{game.header.game_id}]  {game.kind}  "
               f"{gigabytes(game.size)}  {text}")
-    print(library.summary(games))
-    return not check or all(game.status[1] == "ok" for game in games)
+    print(library.summary(games, len(every)))
+    return good and (not check or all(game.status[1] == "ok" for game in games))
+
+
+def ask_filter() -> library.Filter:
+    """Four short questions. Empty means everything."""
+    wanted = library.Filter(input("Name or ID (empty for all): ").strip())
+    if number := ask_choice("Console", ["Wii", "GameCube"]):
+        wanted.system = ("wii", "gc")[number - 1]
+    wanted.region = input("Region, such as Europe or USA (empty for all): ").strip()
+    if number := ask_choice("Result", [text for text, _ in library.STATUS.values()]):
+        wanted.status = list(library.STATUS)[number - 1]
+    return wanted
+
+
+def ask_choice(name: str, choices: list[str]) -> int:
+    print(f"{name}:")
+    for number, text in enumerate(choices, 1):
+        print(f"{number}. {text}")
+    print("0. All")
+    return ask_number(len(choices))
 
 
 def choose_library(settings: dict) -> None:
@@ -419,8 +553,16 @@ def choose_library(settings: dict) -> None:
         saved = str(folder)
     show_library(Path(saved), settings)
     settings["library"] = saved
-    if ask_yes_no("Check all of them with Redump?"):
-        show_library(Path(saved), settings, True)
+    wanted = library.Filter()
+    while True:
+        print("\n1. Search and filter\n2. Check these games with Redump\n"
+              "3. Verify these files: read them again to find damage\n0. Back")
+        choice = ask_number(3)
+        if choice == 0:
+            return
+        if choice == 1:
+            wanted = ask_filter()
+        show_library(Path(saved), settings, choice == 2, verify=choice == 3, wanted=wanted)
 
 
 #############
@@ -607,10 +749,12 @@ def menu(settings: dict) -> int:
               f"6. Import an SD card: merge, verify, and export every game\n"
               f"7. Library: the games in a folder\n"
               f"8. Find where a dump is damaged\n"
-              f"9. Internet access: {'on' if settings['online'] else 'off'}\n"
-              f"10. Reset saved choices (delete parts: {settings['delete_parts']})\n0. Exit")
+              f"9. Repair a dump: combine two or more damaged ones\n"
+              f"10. Restore the ISO of an RVZ, WBFS, WIA, or CISO file\n"
+              f"11. Internet access: {'on' if settings['online'] else 'off'}\n"
+              f"12. Reset saved choices (delete parts: {settings['delete_parts']})\n0. Exit")
         try:
-            choice = ask_number(10)
+            choice = ask_number(12)
             if choice == 0:
                 return 0
             if choice == 1:
@@ -634,6 +778,11 @@ def menu(settings: dict) -> int:
                 if path := ask_path("Folder of the dump, or an ISO file"):
                     find_damage(find_dump([path]), settings)
             elif choice == 9:
+                choose_repair(settings)
+            elif choice == 10:
+                if path := ask_path("Compressed game"):
+                    restore_iso(path, settings)
+            elif choice == 11:
                 settings["online"] = not settings["online"]
             else:
                 settings["delete_parts"] = "ask"
@@ -687,15 +836,27 @@ def main(argv: list[str]) -> int:
     games = commands.add_parser("library", help="list the games in a folder")
     games.add_argument("folder", type=Path)
     games.add_argument("--check", action="store_true", help="check them with Redump")
+    games.add_argument("--verify", action="store_true",
+                       help="read the files again to find those that went bad")
+    games.add_argument("--search", default="", help="only games with these words or this ID")
+    games.add_argument("--console", choices=["wii", "gc"], default="", type=str.lower)
+    games.add_argument("--region", default="", help="such as Europe or USA")
+    games.add_argument("--result", choices=list(RESULTS), default="", type=str.lower)
     games.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
     damage = commands.add_parser("diagnose", help="find where a Wii dump is damaged")
     damage.add_argument("path", type=Path, nargs="+", help="folder of the dump, parts, or ISO")
     damage.add_argument("-o", "--output", help="folder for the temporary file")
     damage.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
-    for command in (smaller, change):
+    fix = commands.add_parser("repair", help="make one good ISO from several damaged dumps")
+    fix.add_argument("path", type=Path, nargs="+", help="folders of dumps, or ISOs")
+    fix.add_argument("-o", "--output", help="folder or .iso file for the result")
+    back = commands.add_parser("restore", help="turn an RVZ, WBFS, WIA, or CISO file into an ISO")
+    back.add_argument("file", type=Path)
+    back.add_argument("-o", "--output", help="folder or .iso file for the ISO")
+    for command in (smaller, change, fix, back):
         command.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
         command.add_argument("--overwrite", action="store_true", help="with -y, replace the file")
-    for command in (merge, check, smaller, change, whole, games, damage):
+    for command in (merge, check, smaller, change, whole, games, damage, fix, back):
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
     settings = config.load()
@@ -715,7 +876,16 @@ def main(argv: list[str]) -> int:
             return 0 if import_card(args.card or find_card(), Path(args.output).expanduser(),
                                     args.format, not args.no_iso, settings, args.yes) else 1
         if args.command == "library":
-            return 0 if show_library(args.folder, settings, args.check, args.yes) else 1
+            wanted = library.Filter(args.search, args.console, args.region,
+                                    RESULTS.get(args.result, ""))
+            return 0 if show_library(args.folder, settings, args.check, args.yes, args.verify,
+                                     wanted) else 1
+        if args.command == "repair":
+            return 0 if repair_dumps(args.path, settings, args.output, args.yes,
+                                     args.yes and args.overwrite) else 1
+        if args.command == "restore":
+            return 0 if restore_iso(args.file, settings, args.output, args.yes,
+                                    args.yes and args.overwrite) else 1
         if args.command == "diagnose":
             return 0 if find_damage(find_dump(args.path), settings, args.output,
                                     args.yes) else 1

@@ -80,12 +80,14 @@ def _write(path: Path, data: bytes) -> None:
 # Redump #
 ##########
 
+_DAT_KEYS = {"crc32": "crc", "md5": "md5", "sha1": "sha1"}  # our names and theirs
+
+
 def _search_dat(path: Path, hashes: dict[str, str]) -> str | None:
     """Return the game's name if one entry has every one of our hashes."""
-    keys = {"crc32": "crc", "md5": "md5", "sha1": "sha1"}
     for game in ET.parse(path).getroot().iter("game"):
         for rom in game.iter("rom"):
-            if all(rom.get(keys[k], "").lower() == v for k, v in hashes.items()):
+            if all(rom.get(_DAT_KEYS[k], "").lower() == v for k, v in hashes.items()):
                 return game.get("name", "")
     return None
 
@@ -99,11 +101,8 @@ def _dat_beside(folder: Path, system: str) -> Path | None:
     return None
 
 
-def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
-                 online: bool = True) -> RedumpResult:
-    """Look the finished ISO up in Redump's list for its console."""
-    if system not in ("wii", "gc"):
-        return RedumpResult("unavailable")
+def _lists(system: str, dump_folder: Path, online: bool) -> list[tuple[Path, str]]:
+    """The files with Redump's list for a console, and where each is from."""
     cached = cache_dir() / f"{system}.dat"
     fresh = cached.is_file() and time.time() - cached.stat().st_mtime < DAT_MAX_AGE
     if online and not fresh:
@@ -119,8 +118,31 @@ def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
     sources = [(cached, "redump.info" if fresh else "saved Redump list")]
     if beside := _dat_beside(dump_folder, system):
         sources.append((beside, "Redump list on the SD card"))
+    return sources
+
+
+def discs_of_size(size: int, system: str, dump_folder: Path, online: bool) -> list[dict[str, str]]:
+    """The checksums of every disc in Redump with this size."""
+    found = []
+    for path, _source in _lists(system, dump_folder, online):
+        try:
+            roms = list(ET.parse(path).getroot().iter("rom"))
+        except (OSError, ET.ParseError):
+            continue
+        for rom in roms:
+            hashes = {ours: rom.get(theirs, "").lower() for ours, theirs in _DAT_KEYS.items()}
+            if rom.get("size", str(size)) == str(size) and all(hashes.values()):
+                found.append(hashes)
+    return found
+
+
+def check_redump(hashes: dict[str, str], system: str, dump_folder: Path,
+                 online: bool = True) -> RedumpResult:
+    """Look the finished ISO up in Redump's list for its console."""
+    if system not in ("wii", "gc"):
+        return RedumpResult("unavailable")
     checked = ""
-    for path, source in sources:
+    for path, source in _lists(system, dump_folder, online):
         try:
             name = _search_dat(path, hashes)
         except (OSError, ET.ParseError):

@@ -90,7 +90,11 @@ def windows(app, tmp_path, sizes, monkeypatch):
              gui.ExportDialog(main, checked, False),
              gui.RegionDialog(main, "", False, checked),
              gui.LibraryDialog(main, str(folder), False),
+             gui.RepairDialog(main, main.dumps, str(folder), False),
+             gui.RestoreDialog(main, str(folder), False),
              gui.AboutDialog(main), gui.DiagnoseDialog(main, main.dumps[0], False)]
+    for window in found[7:9]:
+        window.show_text("The Dump Was Not Repaired", f"{LONG} cannot be read in {folder}. " * 3)
     found[-1].show_text("2 Damaged Places, 2 KB in Total", f"{LONG}.part0.iso, at 1,000.0 MB: 32 KB damaged\n" * 11)
     found[4].show_message(f"Cannot write to {folder}: access denied.")
     for window in found:

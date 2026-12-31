@@ -150,7 +150,7 @@ def test_fat32_output_is_refused(tmp_path, monkeypatch):
 def test_cli_menu(tmp_path, monkeypatch, capsys):
     data = make(tmp_path / "d")
     out = tmp_path / "d"
-    answers = iter(["9", "1", str(tmp_path / "d"), "1", "maybe", "y",
+    answers = iter(["11", "1", str(tmp_path / "d"), "1", "maybe", "y",
                     "1", str(tmp_path / "d"), "1", "y", "n", "0"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     assert cli.main([]) == 0
@@ -325,7 +325,7 @@ def test_cli_remembers_and_resets_the_choice(tmp_path, monkeypatch):
     assert config.load()["delete_parts"] == "keep" and config.load()["online"] is True
     answer(monkeypatch, "y", "y")  # merge, replace; no question about the parts
     assert cli.main(args) == 0
-    answer(monkeypatch, "10", "0")
+    answer(monkeypatch, "12", "0")
     assert cli.main([]) == 0
     assert config.load()["delete_parts"] == "ask"
     answer(monkeypatch, "y", "y", "y", "n")  # merge, replace, delete, do not remember

@@ -15,6 +15,8 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `batch.py` | several games in a row, and importing an SD card |
 | `diagnose.py` | finds where a Wii dump is damaged |
 | `export.py` | downloads and runs nodtool, writes WBFS and RVZ |
+| `repair.py` | makes one good ISO from several damaged dumps |
+| `restore.py` | turns a compressed game back into an ISO |
 | `region.py` | writes a copy with another region |
 | `library.py`, `records.py` | the games in a folder and the results that were already checked |
 | `card.py` | finds a connected SD card with dumps |

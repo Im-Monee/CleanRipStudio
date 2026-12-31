@@ -7,8 +7,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QLabel,
-                               QPushButton, QTableWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget)
 
 from . import export, library
 from .art import GameArt
@@ -30,12 +30,14 @@ class LibraryDialog(JobDialog):
 
     def __init__(self, parent: QWidget | None, folder: str, online: bool):
         super().__init__(parent, "Library",
-                         "All the games in a folder and in those inside it. Check the ones you "
-                         "want to compare with Redump to see whether they are exact copies of "
-                         "the original discs. The result is remembered.", "Check with Redump")
+                         "All the games in a folder and in those inside it. Check with Redump shows "
+                         "whether the games you select are exact copies of the original discs, and "
+                         "the result is remembered. Verify Files reads them again to find files "
+                         "that went bad on the drive since then.", "Check with Redump")
         self.folder, self.online = folder, online
         self.games: list[library.Game] = []
         self.export_result: Result | None = None  # set when the user wants to export a game
+        self.restore_game: library.Game | None = None  # the same for restoring its ISO
         self.scanned.connect(self.on_scanned)
         self.checked.connect(self.on_checked)
 
@@ -54,6 +56,28 @@ class LibraryDialog(JobDialog):
         top.addWidget(self.select_all)
         top.addStretch()
         top.addWidget(self.summary)
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search by name or ID")
+        self.search.setClearButtonEnabled(True)
+        self.system, self.region, self.status = QComboBox(), QComboBox(), QComboBox()
+        for box, name, choices in (
+                (self.system, "All Consoles", (("Wii", "wii"), ("GameCube", "gc"))),
+                (self.region, "All Regions", ()),
+                (self.status, "All Results", [(text, key) for key, (text, _)
+                                              in library.STATUS.items()])):
+            box.addItem(name, "")
+            for text, value in choices:
+                box.addItem(text, value)
+            box.setAccessibleName(name)
+            box.setMinimumHeight(self.search.sizeHint().height())
+            box.currentIndexChanged.connect(lambda: self.apply_filter())
+        self.search.textChanged.connect(lambda: self.apply_filter())
+        filters = QHBoxLayout()
+        filters.setSpacing(10)
+        filters.addWidget(self.search, 1)
+        for box in (self.system, self.region, self.status):
+            filters.addWidget(box)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["Game", "ID", "Region", "Format", "Size", "Redump"])
@@ -76,6 +100,14 @@ class LibraryDialog(JobDialog):
         self.show_button.clicked.connect(lambda: self.show_in_folder())
         self.export_button = QPushButton("Export…")
         self.export_button.clicked.connect(lambda: self.export())
+        self.restore_button = QPushButton("Restore ISO…")
+        self.restore_button.setToolTip("Write the ISO of this compressed game")
+        self.restore_button.clicked.connect(lambda: self.restore())
+        self.verify_button = QPushButton("Verify Files")
+        self.verify_button.setToolTip("Read the files again and compare them with the checksums "
+                                      "of the last time")
+        self.verify_button.clicked.connect(lambda: self.start(verify=True))
+        self.bottom.insertWidget(self.bottom.count() - 1, self.verify_button)
         side = QVBoxLayout()
         side.setSpacing(10)
         side.addWidget(self.art)
@@ -83,12 +115,14 @@ class LibraryDialog(JobDialog):
             side.addWidget(label)
         side.addWidget(self.show_button)
         side.addWidget(self.export_button)
+        side.addWidget(self.restore_button)
         side.addStretch()
         middle = QHBoxLayout()
         middle.setSpacing(16)
         middle.addWidget(self.table, 1)
         middle.addWidget(side_panel(side, 304))
         self.column.addLayout(top)
+        self.column.addLayout(filters)
         self.column.addLayout(middle, 1)
         self.column.addLayout(self.bottom)
         self.load()
@@ -141,17 +175,49 @@ class LibraryDialog(JobDialog):
             self.set_checked(row, False)
             self.show_status(row)
         self.table.blockSignals(False)
+        chosen = self.region.currentData()
+        self.region.blockSignals(True)
+        while self.region.count() > 1:
+            self.region.removeItem(1)
+        for name in sorted({game.header.region for game in games}):
+            self.region.addItem(name, name)
+        self.region.setCurrentIndex(max(0, self.region.findData(chosen)))
+        self.region.blockSignals(False)
         self.columns.fit()
-        if games:
-            self.table.selectRow(0)
+        self.apply_filter()
+
+    def apply_filter(self) -> None:
+        """Hide the games that do not match. A check mark stays only on a game that is shown."""
+        wanted = library.Filter(self.search.text(), self.system.currentData(),
+                                self.region.currentData(), self.status.currentData())
+        self.table.blockSignals(True)
+        for row, game in enumerate(self.games):
+            hidden = not wanted.shows(game)
+            self.table.setRowHidden(row, hidden)
+            if hidden:
+                self.set_checked(row, False)
+        shown = self.shown()
+        if self.table.currentRow() not in shown:
+            self.table.clearSelection()
+            self.table.setCurrentCell(shown[0] if shown else -1, 0)
+        self.table.blockSignals(False)
+        self.show_summary()
         self.show_game()
+
+    def shown(self) -> list[int]:
+        return [row for row in range(len(self.games)) if not self.table.isRowHidden(row)]
+
+    def show_summary(self) -> None:
+        if self.games:
+            self.summary.setText(library.summary([self.games[row] for row in self.shown()],
+                                                 len(self.games)))
 
     def show_status(self, row: int) -> None:
         text, state = self.games[row].status
         self.table.item(row, 5).setText(text)
         self.table.item(row, 5).setToolTip(text)
         self.table.item(row, 5).setForeground(QColor(STATES[state][0]))
-        self.summary.setText(library.summary(self.games))
+        self.show_summary()
         if row == self.table.currentRow():
             self.show_details()
 
@@ -168,7 +234,7 @@ class LibraryDialog(JobDialog):
 
     def check_all(self, on: bool) -> None:
         self.table.blockSignals(True)
-        for row in range(len(self.games)):
+        for row in self.shown():
             self.set_checked(row, on)
         self.table.blockSignals(False)
         self.refresh()
@@ -194,11 +260,16 @@ class LibraryDialog(JobDialog):
 
     def show_details(self) -> None:
         game = self.current()
-        for widget in (self.art, self.show_button, self.export_button):
+        for widget in (self.art, self.show_button):
             widget.setVisible(game is not None)
+        self.export_button.setVisible(game is not None and game.kind == "ISO")
+        self.restore_button.setVisible(game is not None and game.kind != "ISO")
         self.title.setText(game.title if game else "")
         text = f"{game.path.name}\n{game.header.system_name}" if game else ""
-        if game and game.record and game.record.name:
+        if game and game.damaged:
+            text += ("\n\nThe data is not the same as the last time it was read, so the file went "
+                     "bad on the drive. Replace it with a good copy.")
+        elif game and game.record and game.record.name:
             text += f"\n\nRedump: {game.record.name}"
         elif game and game.kind != "ISO" and game.record and game.record.status == "no_match":
             text += ("\n\nMany programs leave out unused data when they compress files. The game can "
@@ -216,6 +287,10 @@ class LibraryDialog(JobDialog):
                                     RedumpResult(record.status, record.name), (), game.stamp)
         self.close()
 
+    def restore(self) -> None:
+        self.restore_game = self.current()
+        self.close()
+
     ############
     # Checking #
     ############
@@ -223,32 +298,41 @@ class LibraryDialog(JobDialog):
     def refresh(self) -> None:
         super().refresh()
         busy, game, count = self.cancel is not None, self.current(), len(self.selected())
-        for widget in (self.folder_button, self.refresh_button, self.table, self.select_all):
+        for widget in (self.folder_button, self.refresh_button, self.table, self.select_all,
+                       self.search, self.system, self.region, self.status, self.restore_button):
             widget.setEnabled(not busy)
-        self.select_all.setVisible(bool(self.games))
-        self.select_all.setChecked(0 < count == len(self.games))
+        shown = len(self.shown())
+        self.select_all.setVisible(shown > 0)
+        self.select_all.setChecked(0 < count == shown)
+        self.verify_button.setVisible(not busy and shown > 0)
+        self.verify_button.setText(f"Verify {count} {'File' if count == 1 else 'Files'}" if count
+                                   else "Verify All Files" if shown == len(self.games)
+                                   else "Verify Shown Files")
         self.start_button.setVisible(busy or count > 0)
         if not busy and count > 1:
             self.start_button.setText(f"Check {count} with Redump")
         possible = bool(game and game.kind == "ISO" and game.record and "md5" in
-                        game.record.hashes)
+                        game.record.hashes and not game.damaged)
         self.export_button.setEnabled(possible and not busy)
         self.export_button.setToolTip("" if possible else "Only for an ISO that was checked.")
 
-    def start(self) -> None:
-        rows, games = self.selected(), self.games
-        if any(games[row].needs_tool for row in rows) and not tool_allowed(self, self.online):
+    def start(self, verify: bool = False) -> None:
+        """Look up the games with a check mark, or read them again. Without marks, verify all."""
+        rows, games = self.selected() or self.shown(), self.games
+        job = library.verify if verify else library.check
+        tool = any(games[row].kind != "ISO" if verify else games[row].needs_tool for row in rows)
+        if tool and not tool_allowed(self, self.online):
             return
 
         def work(cancel: threading.Event) -> list[str]:
-            if any(games[row].needs_tool for row in rows) and not export.tool_ready():
+            if tool and not export.tool_ready():
                 self.progressed.emit("download", 0)
                 export.download_tool()
             failed = []
             for number, row in enumerate(rows, 1):
                 self.prefix = f"{number} of {len(rows)}  ·  " if len(rows) > 1 else ""
                 try:
-                    library.check(games[row], self.progressed.emit, cancel, self.online)
+                    job(games[row], self.progressed.emit, cancel, self.online)
                 except DumpError as error:
                     failed.append(f"{games[row].title}: {error}")
                 self.checked.emit(row)
@@ -263,3 +347,4 @@ class LibraryDialog(JobDialog):
         if errors and not isinstance(outcome, Cancelled):
             self.progress.setFormat("Failed")
             self.details.setText("\n\n".join(errors))
+        self.show_summary()

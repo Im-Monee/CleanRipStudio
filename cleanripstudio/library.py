@@ -10,7 +10,7 @@ from threading import Event
 from . import export, records
 from .dump import (DiscHeader, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
                    read_header)
-from .merge import Progress, file_stamp, hash_file
+from .merge import HashMismatch, Progress, file_stamp, hash_file
 from .online import check_redump
 
 #######################
@@ -20,7 +20,7 @@ from .online import check_redump
 FORMATS = {".iso": "ISO", ".gcm": "ISO", ".wbfs": "WBFS", ".rvz": "RVZ", ".wia": "WIA",
            ".ciso": "CISO"}
 STATUS = {"match": ("Redump match", "ok"), "no_match": ("Not in Redump", "warn"),
-          "unavailable": ("Not checked", "todo")}
+          "unavailable": ("Not checked", "todo"), "damaged": ("Damaged", "bad")}
 
 
 ############
@@ -51,8 +51,13 @@ class Game:
         return STATUS[self.record.status if self.record else "unavailable"]
 
     @property
+    def damaged(self) -> bool:
+        return bool(self.record and self.record.status == "damaged")
+
+    @property
     def needs_tool(self) -> bool:
-        return self.kind != "ISO" and not (self.record and self.record.hashes)
+        """To compare it with Redump. To verify it, every file but an ISO does."""
+        return self.kind != "ISO" and (self.damaged or not (self.record and self.record.hashes))
 
 
 ######################
@@ -100,6 +105,17 @@ def _read(path: Path, known: dict[str, records.Record]) -> Game | None:
                 records.find(known, stamp, header.game_id))
 
 
+def open_game(path: Path) -> Game:
+    """One file, chosen by the user."""
+    try:
+        game = _read(Path(path), records.load())
+    except OSError as error:
+        raise DumpError(f"Cannot read {path}: {error.strerror or error}") from error
+    if not game:
+        raise DumpError(f"{Path(path).name} is not a Wii or GameCube game.")
+    return game
+
+
 def scan(root: Path) -> list[Game]:
     known, found = records.load(), []
     for folder in _folders(Path(root)):
@@ -116,30 +132,95 @@ def scan(root: Path) -> list[Game]:
     return sorted(found, key=lambda game: (game.title.lower(), game.kind))
 
 
-########################
-# Checking with Redump #
-########################
+#############
+# Filtering #
+#############
+
+@dataclass
+class Filter:
+    """What to show. An empty field shows everything."""
+    text: str = ""  # words of the title, the file name or the ID
+    system: str = ""  # "wii" or "gc"
+    region: str = ""
+    status: str = ""  # a key of STATUS
+
+    def shows(self, game: Game) -> bool:
+        names = f"{game.title} {game.path.name} {game.header.game_id}".casefold()
+        status = game.record.status if game.record else "unavailable"
+        return (all(word in names for word in self.text.casefold().split())
+                and self.system in ("", game.header.system)
+                and self.region.casefold() in ("", game.header.region.casefold())
+                and self.status in ("", status))
+
+
+##########################
+# Checking and verifying #
+##########################
+
+def _hashes(game: Game, progress: Progress, cancel: Event) -> dict[str, str]:
+    if game.kind == "ISO":
+        return hash_file(game.path, progress, cancel)
+    return export.hash_image(game.path, game.size, progress, cancel)
+
+
+def _look_up(game: Game, hashes: dict[str, str], progress: Progress, online: bool) -> None:
+    progress("redump", 0)
+    redump = check_redump(hashes, game.header.system, game.path.parent, online)
+    game.record = records.Record(hashes, redump.status, redump.name)
+    records.remember(game.stamp, game.header.game_id, game.record)
+
 
 def check(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
     """Look a game up in Redump. Its checksums are calculated only the first time."""
+    if game.damaged:
+        verify(game, progress, cancel, online)  # the saved checksums are not those of the file
+        return
     try:
         if file_stamp(game.path) != game.stamp:
             raise DumpError(f"{game.path.name} was changed. Refresh the list.")
         if game.record and game.record.hashes:
             hashes = game.record.hashes
-        elif game.kind == "ISO":
-            hashes = hash_file(game.path, progress, cancel)
         else:
-            hashes = export.hash_image(game.path, game.size, progress, cancel)
-        progress("redump", 0)
-        redump = check_redump(hashes, game.header.system, game.path.parent, online)
+            hashes = _hashes(game, progress, cancel)
+        _look_up(game, hashes, progress, online)
     except OSError as error:
         raise DumpError(f"Read error: {error.strerror or error}") from error
-    game.record = records.Record(hashes, redump.status, redump.name)
-    records.remember(game.stamp, game.header.game_id, game.record)
 
 
-def summary(games: list[Game]) -> str:
+def verify(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
+    """Read the whole file again and compare it with the checksums of the last time.
+
+    Without them, this time is the first: the checksums are saved. A program that changes
+    a file also changes its date, and then the file counts as a new one. So a difference
+    here means that the data went bad on the drive.
+    """
+    known = game.record.hashes if game.record else {}
+    try:
+        if file_stamp(game.path) != game.stamp:
+            raise DumpError(f"{game.path.name} was changed. Refresh the list.")
+        try:
+            hashes = _hashes(game, progress, cancel)
+        except export.ToolError:
+            if not known:
+                raise
+            hashes = {}  # it was readable the last time
+        if known and (not hashes or any(hashes[k] != known[k] for k in hashes.keys() & known)):
+            game.record = records.Record(known, "damaged", game.record.name)
+            records.remember(game.stamp, game.header.game_id, game.record)
+            raise HashMismatch(f"{game.path.name} is damaged: its data is not the same as "
+                               "the last time. Replace it with a good copy.")
+        _look_up(game, {**known, **hashes}, progress, online)
+    except OSError as error:
+        raise DumpError(f"Read error: {error.strerror or error}") from error
+
+
+def summary(games: list[Game], total: int = 0) -> str:
+    """total is the number of all the games if only some of them are shown."""
     good = sum(game.status[1] == "ok" for game in games)
     size = sum(game.size for game in games)
-    return f"{plural(len(games), 'game')}  ·  {gigabytes(size)}  ·  {good} in Redump"
+    count = plural(len(games), "game")
+    if total > len(games):
+        count = f"{len(games)} of {plural(total, 'game')}"
+    text = f"{count}  ·  {gigabytes(size)}  ·  {good} in Redump"
+    damaged = sum(game.damaged for game in games)
+    return f"{text}  ·  {damaged} damaged" if damaged else text

@@ -162,7 +162,14 @@ def _check_group(group: memoryview, h3: bytes) -> list[tuple[int, int]]:
     return bad
 
 
-def check_image(path: Path, progress: Progress, cancel: Event) -> Diagnosis:
+@dataclass
+class Examined:
+    """Places in the disc as (start, end)."""
+    covered: list[tuple[int, int]]  # they have checksums
+    bad: list[tuple[int, int]]  # their checksums are wrong
+
+
+def _examine(path: Path, progress: Progress, cancel: Event) -> Examined:
     """Check the partitions of a decrypted ISO that still has its hashes."""
     size = path.stat().st_size
     with open(path, "rb") as image:
@@ -180,8 +187,19 @@ def check_image(path: Path, progress: Progress, cancel: Event) -> Diagnosis:
                     memoryview(group), part.h3[number * HASH:(number + 1) * HASH])]
                 done += len(group)
                 progress("diagnose", done / total)
-    result = Diagnosis(size, total + H3_SIZE * len(partitions))
-    for start, end in sorted(bad):
+    covered = [(p.h3_at, p.h3_at + H3_SIZE) for p in partitions]
+    covered += [(p.data, p.data + p.size) for p in partitions]
+    return Examined(covered, sorted(bad))
+
+
+def check_image(path: Path, progress: Progress, cancel: Event) -> Diagnosis:
+    """The damaged places of a decrypted ISO."""
+    return _places(path.stat().st_size, _examine(path, progress, cancel))
+
+
+def _places(size: int, found: Examined) -> Diagnosis:
+    result = Diagnosis(size, sum(end - start for start, end in found.covered))
+    for start, end in found.bad:
         if result.places and start - result.places[-1].end <= NEAR:
             result.places[-1].end = end
             result.places[-1].bad += end - start
@@ -194,10 +212,8 @@ def check_image(path: Path, progress: Progress, cancel: Event) -> Diagnosis:
 # The whole job #
 #################
 
-def diagnose(dump: Dump, folder: Path, progress: Progress = lambda stage, value: None,
-             cancel: Event | None = None) -> Diagnosis:
-    """Find the damage in a Wii dump. The folder holds the decrypted copy for a while."""
-    cancel = cancel or Event()
+def examine(dump: Dump, folder: Path, progress: Progress, cancel: Event) -> Examined:
+    """Check every checksum in a Wii dump. The folder holds the decrypted copy for a while."""
     if reason := why_not(dump):
         raise DumpError(reason)
     if not export.tool_ready():
@@ -211,11 +227,18 @@ def diagnose(dump: Dump, folder: Path, progress: Progress = lambda stage, value:
         except export.ToolError as error:
             raise DumpError("The disc could not be decrypted, so its start is probably damaged. "
                             f"({error})") from error
-        result = check_image(temp, progress, cancel)
-    except OSError as error:
-        raise DumpError(f"Read or write error: {error.strerror or error}") from error
+        return _examine(temp, progress, cancel)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def diagnose(dump: Dump, folder: Path, progress: Progress = lambda stage, value: None,
+             cancel: Event | None = None) -> Diagnosis:
+    """Find the damage in a Wii dump and the files it is in."""
+    try:
+        result = _places(dump.size, examine(dump, folder, progress, cancel or Event()))
+    except OSError as error:
+        raise DumpError(f"Read or write error: {error.strerror or error}") from error
     for place in result.places:
         before = 0
         for path, size in zip(dump.parts, dump.part_sizes):
@@ -231,7 +254,7 @@ def diagnose(dump: Dump, folder: Path, progress: Progress = lambda stage, value:
 # Results in words #
 ####################
 
-def _size(value: int) -> str:
+def data_size(value: int) -> str:
     return f"{value / 1024**2:,.1f} MB" if value >= 1024**2 else f"{value / 1024:.0f} KB"
 
 
@@ -242,9 +265,9 @@ def describe(result: Diagnosis) -> tuple[str, list[str], str]:
         rest = result.size - result.checked
         return ("The Game Data Is Intact", [],
                 f"Everything that has checksums on the disc is correct: {result.coverage:.1%} of "
-                f"it. The difference is in the other {_size(rest)}, which are mostly unused "
+                f"it. The difference is in the other {data_size(rest)}, which are mostly unused "
                 "space and headers. Dump the disc again to get a perfect copy.")
-    lines = [f"{p.files[0]}, at {p.offset / 1024**2:,.1f} MB: {_size(p.bad)} damaged"
+    lines = [f"{p.files[0]}, at {p.offset / 1024**2:,.1f} MB: {data_size(p.bad)} damaged"
              for p in places[:SHOWN]]
     if len(places) > SHOWN:
         lines.append(f"... and {len(places) - SHOWN} more places")
@@ -254,6 +277,6 @@ def describe(result: Diagnosis) -> tuple[str, list[str], str]:
                 "different dumps or in the wrong order. Copy all of them from the SD card "
                 "again, or dump the disc again.")
     files = list(dict.fromkeys(name for p in places for name in p.files))
-    return (f"{plural(len(places), 'Damaged Place')}, {_size(result.bad)} in Total", lines,
+    return (f"{plural(len(places), 'Damaged Place')}, {data_size(result.bad)} in Total", lines,
             f"If this is a copy from the SD card, copy {', '.join(files)} again and try once "
             "more. If the damage remains, clean the disc and dump it again.")
