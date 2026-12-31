@@ -44,7 +44,11 @@ def check_window() -> None:
                 return
         raise AssertionError("The window did not open.")
     finally:
-        program.terminate()
+        if WINDOWS:
+            # The program runs in a second process, which would stay open.
+            subprocess.run(["taskkill", "/PID", str(program.pid), "/T", "/F"], capture_output=True)
+        else:
+            program.terminate()
 
 
 if __name__ == "__main__":
