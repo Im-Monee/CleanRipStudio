@@ -109,3 +109,34 @@ def test_settings_say_why_nothing_can_be_downloaded(window):  # noqa: F811
     dialog.online.setChecked(False)
     assert dialog.offline.isVisible()
     dialog.close()
+
+
+def test_the_card_is_filled_and_its_buttons_are_on_the_left(window, folder, monkeypatch):  # noqa: F811
+    from cleanripstudio import details
+    known = details.Details("Good", "June 11, 2010", "Nintendo", "Nintendo", "Platform", "1 to 2",
+                            "PEGI 3", "A long story about a game. " * 60)
+    monkeypatch.setattr(details, "find", lambda game_id: known)
+    window.details.clear()
+    window.show_finished(next(g for g in window.last_games() if g.dump.title == "Good"))
+    until(window, lambda: any(window.details.values()))
+    card, shown, sizes = window.game, [], []
+    for width, height in ((1180, 780), (1500, 950), (1916, 1000), (1180, 780)):
+        window.resize(width, height)
+        settle(window.app)
+        assert clipped(window) == [] and card.panel.verticalScrollBar().maximum() == 0
+        buttons = [b for b in (*card.actions, card.more, card.close_button) if b.isVisible()]
+        places = [b.mapTo(card, b.rect().topLeft()).x() for b in buttons]
+        assert places[0] == card.heading.mapTo(card, card.heading.rect().topLeft()).x()
+        for n in range(1, len(buttons)):
+            assert places[n] == places[n - 1] + buttons[n - 1].width() + card.row.spacing()
+        assert card.art.height() >= card.page.height() * 0.85 or width == 1500
+        shown.append([name.text() for name, _ in card.facts.rows if name.isVisible()])
+        sizes.append(window.size())
+    assert sizes[0] == sizes[3] and shown[0] == shown[3]  # a large cover does not hold it open
+    assert shown[0][:3] == ["File", "Folder", "Size"] and len(shown[0]) < len(shown[2])
+    window.resize(1916, 1000)
+    settle(window.app)
+    assert card.art.disc.isVisible() and "SHA-1" in shown[2] and "Genre" in shown[2]
+    window.resize(1916, 1100)
+    settle(window.app)
+    assert card.facts.text.isVisible() and card.facts.text.text().endswith("…")

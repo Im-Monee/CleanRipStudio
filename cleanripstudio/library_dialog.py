@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -392,7 +391,7 @@ class LibraryDialog(JobDialog):
         self.wall.setCurrentRow(self.table.currentRow())
         self.wall.blockSignals(False)
         if game := self.current():
-            self.art.show_game(replace(game.header, title=game.title), self.online)
+            self.art.show_game(game.header, self.online)
             self.show_cover()
 
     def show_details(self) -> None:

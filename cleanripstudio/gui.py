@@ -6,7 +6,6 @@ import os
 import sys
 import threading
 import time
-from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
-from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
+from . import __version__, awake, card, config, details, diagnose, dropped, library, records, themes
 from .art import LogoView, downloads
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, merged, plan, run_all, status, summary
@@ -68,6 +67,7 @@ class Signals(QObject):
     all_done = Signal(list)  # every Job
     new_version = Signal(str)
     cards = Signal(list)  # folders of connected SD cards
+    details = Signal(str, object)  # game ID, details.Details or None
 
 
 #################
@@ -234,6 +234,8 @@ class Window(QMainWindow):
         self.signals.all_done.connect(self.on_all_done)
         self.signals.new_version.connect(self.on_new_version)
         self.signals.cards.connect(self.on_cards)
+        self.signals.details.connect(self.on_details)
+        self.details: dict[str, details.Details | None] = {}  # by game ID
         self.cards: list[Path] = []  # connected SD cards with dumps
         self.looking = False  # for SD cards
         self.setWindowTitle("CleanRip Studio")
@@ -688,7 +690,8 @@ class Window(QMainWindow):
             dump.header for dump in (merge + check)[:GameCard.READY]]
 
     def refresh_pictures(self) -> None:
-        """Pictures may be new or deleted."""
+        """Pictures may be new or deleted, and the details of the games too."""
+        self.details.clear()
         self.game.art.refresh()
         self.covers.forget_deleted(self.headers())
         row = self.game.ready_covers
@@ -823,8 +826,7 @@ class Window(QMainWindow):
         card.show_ready([Finished(dump, None) for dump in listed])
         newest = sorted(self.games, key=lambda game: -game.stamp[1])
         card.ready_covers.show_games([] if listed or self.scanning else
-                                     [replace(game.header, title=game.title)
-                                      for game in newest], self.settings["online"])
+                                     [game.header for game in newest], self.settings["online"])
         if self.scanning:
             title, note = "Looking for Dumps…", ""
         elif not folder:
@@ -907,11 +909,43 @@ class Window(QMainWindow):
                 "parts deleted" if dump.parts_deleted else plural(len(dump.parts), "part"),
                 *(["BCA"] if dump.bca else []), *(["dumpinfo"] if info else [])]
         card.details.setText("  ·  ".join(fact for fact in facts if fact))
-        card.art.show_game(replace(header, title=dump.title), self.settings["online"])
+        card.art.show_game(header, self.settings["online"])
         for widget in (card.bar, card.state, card.cancel_button):
             widget.setVisible(busy)
         card.close_button.setVisible(not busy)
         self.show_steps(dump)
+        self.show_facts(dump)
+
+    def show_facts(self, dump: Dump) -> None:
+        """The file, what GameTDB knows about the game if that is saved, and the checksums."""
+        result, game_id = self.results.get(self.key(dump)), dump.header.game_id
+        done = isinstance(result, Result)
+        file = result.iso if done else dump.parts[0] if len(dump.parts) == 1 else None
+        facts = [("File", file.name)] if file else []
+        facts += [("Folder", str(file.parent if file else dump.folder)),
+                  ("Size", gigabytes(dump.size))]
+        found = self.details.get(game_id)
+        if game_id and game_id not in self.details:
+            self.details[game_id] = None
+            threading.Thread(target=self.read_details, args=(game_id,), daemon=True).start()
+        facts += found.lines if found else []
+        hashes = result.hashes if done else dump.info.hashes if dump.info else {}
+        facts += [(name, hashes[key]) for key, name in (
+            ("crc32", "CRC32"), ("md5", "MD5"), ("sha1", "SHA-1")) if hashes.get(key)]
+        self.game.facts.set(facts, found.story if found else "")
+        self.game.fit()
+
+    def read_details(self, game_id: str) -> None:
+        """In a thread: the database takes a moment."""
+        try:
+            self.signals.details.emit(game_id, details.find(game_id))
+        except RuntimeError:
+            pass  # the window was closed
+
+    def on_details(self, game_id: str, found: details.Details | None) -> None:
+        self.details[game_id] = found
+        if found and self.on_card and self.on_card.header.game_id == game_id:
+            self.show_facts(self.on_card)
 
     def show_steps(self, dump: Dump) -> None:
         errors, warnings = dump.problems()

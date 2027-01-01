@@ -63,7 +63,7 @@ class Painter(QStyledItemDelegate):
                                 size.width(), size.height()), picture, QRectF(picture.rect()))
         elif state := self.wall.states.get(game.header.game_id):
             draw_empty(p, place, palette, state, self.wall.hovered == index.row(),
-                       self.wall.clock.elapsed() / 1000, title=game.title)
+                       self.wall.clock.elapsed() / 1000)
         state = game.status[1]
         if state != "todo":
             p.setOpacity(1)

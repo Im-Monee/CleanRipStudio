@@ -197,7 +197,7 @@ def test_compressed_games_have_no_buttons_for_an_iso(tmp_path, window, sizes):  
         assert window.repair_button.isVisible() == iso
         menu = [entry.text() for entry in window.game.more.menu().actions()]
         assert window.game.more.isVisible() == bool(menu)
-        assert ("Export…" in menu) == iso
+        assert (window.export_button in window.game.wanted) == iso
 
 
 def test_the_result_of_a_library_check_is_in_the_last_games(tmp_path, window, sizes):  # noqa: F811
@@ -347,7 +347,7 @@ def test_the_library_asks_for_internet_access(no_covers, folder, monkeypatch):  
     assert len(asked) == 2 and "download this cover?" in asked[0]  # the games have the same ID
     assert dialog.online and shown.online and dialog.art.online and window.settings["online"]
     until(window, lambda: set(shown.states.values()) == {"missing"})
-    assert dialog.art.cover.state == "missing" and dialog.art.cover.title == dialog.current().title
+    assert dialog.art.cover.state == "missing"
     dialog.close()
 
 

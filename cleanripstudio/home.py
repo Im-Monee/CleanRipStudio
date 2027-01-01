@@ -28,7 +28,7 @@ ATTENTION_COVER, RECENT_COVER = QSize(37, 52), QSize(52, 72)
 ROW_COVER = QSize(110, 153)  # when every game is checked
 GET_COVER = "Download the cover from GameTDB"
 REMOVE = "Remove from this row. No file is deleted."
-COVER = (160, 224)  # of the game in the card
+COVER = (160, 224)  # of the game in the card, at least
 RECENT = 5  # games at the bottom
 
 
@@ -199,10 +199,9 @@ class SmallCovers(QObject):
         if game_id in self.icons:
             self.icons[game_id].paint(p, place)
         else:
-            header = self.headers.get(game_id)
             draw_small_empty(p, QRectF(place), QApplication.palette(),
                              self.states.get(game_id, "") if game_id else "missing", active,
-                             self.clock.elapsed() / 1000, header.title if header else "")
+                             self.clock.elapsed() / 1000)
 
     def load(self, headers: list[DiscHeader], online: bool = False) -> None:
         self.online = online
@@ -557,6 +556,77 @@ class Card(QFrame):
         self.column.addLayout(self.top)
 
 
+class Facts(QWidget):
+    """What is known about a game: names and values, and its story. Only what fits is shown."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[tuple[Text, Text]] = []
+        self.count, self.story = 0, ""
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(6)
+        self.grid.setColumnStretch(1, 1)
+        self.grid.setColumnMinimumWidth(0, self.NAMES)
+        self.text = Text(style="muted")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        column.addWidget(divider())
+        column.addLayout(self.grid)
+        column.addWidget(self.text)
+
+    NAMES = 72  # the width of the names
+
+    def set(self, facts: list[tuple[str, str]], story: str) -> None:
+        self.count, self.story = len(facts), story
+        for n in range(len(self.rows), len(facts)):
+            self.rows.append((Text(style="muted"), Text()))
+            for column, label in enumerate(self.rows[n]):
+                self.grid.addWidget(label, n, column, Qt.AlignmentFlag.AlignTop if column == 0
+                                    else Qt.AlignmentFlag(0))
+        for labels, values in zip(self.rows, facts):
+            for label, value in zip(labels, values):
+                label.setText(value)
+
+    def fit(self, width: int, height: int) -> None:
+        """Show as much as there is room for, in this order."""
+        left, full = height - 13, True
+        for n, (name, value) in enumerate(self.rows):
+            needed = value.heightForWidth(width - self.NAMES - 14) + 6 if n < self.count else 0
+            full = full and needed <= left
+            for label in (name, value):
+                label.setVisible(full and n < self.count)
+            left -= needed if full else 0
+        left -= 12
+        lines = self.text.fontMetrics().lineSpacing() * 3
+        story = self.story if full and left >= lines else ""
+        self.text.setText(story)
+        if story and self.text.heightForWidth(width) > left:
+            short, long = 0, len(story)
+            while long - short > 1:
+                middle = (short + long) // 2
+                self.text.setText(story[:middle].rstrip(" .,;") + "…")
+                if self.text.heightForWidth(width) <= left:
+                    short = middle
+                else:
+                    long = middle
+            self.text.setText(story[:short].rsplit(" ", 1)[0].rstrip(" .,;") + "…")
+        self.text.setVisible(bool(story))
+        self.setVisible(self.count > 0 and height > 13 + 6 + lines // 3)
+
+
+class GamePage(QWidget):
+    """Places its content by itself, so that a large cover does not stop a window from shrinking."""
+
+    resized = Signal()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.resized.emit()
+
+
 class GameCard(Card):
     """The game that is worked on or was chosen. Without one, what can be started."""
 
@@ -596,22 +666,24 @@ class GameCard(Card):
         column.addLayout(row)
 
         # One game.
+        self.page = GamePage()
+        self.page.setMinimumHeight(COVER[1])
+        self.page.resized.connect(self.fit)
         self.art = GameArt(COVER, (1, 1))
-        self.art.disc.hide()  # the library shows it
+        self.art.setParent(self.page)
         self.title, self.details = Text(style="title"), Text(style="muted")
-        self.steps, self.notes = Steps(), Text()
+        self.steps, self.notes, self.facts = Steps(), Text(), Facts()
         self.steps.layout().setSpacing(9)
-        texts = QVBoxLayout()
+        texts = self.texts = QVBoxLayout()
         texts.setContentsMargins(0, 0, 10, 0)
         texts.setSpacing(3)
-        for widget in (self.title, self.details, self.steps, self.notes):
+        for widget in (self.title, self.details, self.steps, self.notes, self.facts):
             texts.addWidget(widget)
-            if widget in (self.details, self.steps):
+            if widget not in (self.title, self.facts):
                 texts.addSpacing(9)
         texts.addStretch()
-        panel = side_panel(texts, 100)
-        panel.setMinimumWidth(0)
-        panel.setMaximumWidth(16777215)
+        self.panel = side_panel(texts, 100)
+        self.panel.setParent(self.page)
         self.bar = ProgressBar()
         self.bar.setObjectName("slim")
         self.bar.setRange(0, 1000)
@@ -628,22 +700,17 @@ class GameCard(Card):
         self.close_button.setToolTip("Go back to the games that are ready")
         self.row = QHBoxLayout()
         self.row.setSpacing(8)
-        for widget in (self.state, self.more):
+        for widget in (self.more, self.close_button, self.cancel_button):
             self.row.addWidget(widget)
+        self.row.addWidget(self.bar, 1)
+        self.row.addWidget(self.state)
         self.row.addStretch()
-        for widget in (self.close_button, self.cancel_button):
-            self.row.addWidget(widget)
-        right = QVBoxLayout()
-        right.setSpacing(9)
-        right.addWidget(panel, 1)
-        right.addWidget(self.bar)
-        right.addLayout(self.row)
         game = QWidget()
-        both = self.both = QHBoxLayout(game)
-        both.setContentsMargins(0, 0, 0, 0)
-        both.setSpacing(22)
-        both.addWidget(self.art, 0, Qt.AlignmentFlag.AlignTop)
-        both.addLayout(right, 1)
+        column = QVBoxLayout(game)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        column.addWidget(self.page, 1)
+        column.addLayout(self.row)
 
         self.pages = QStackedWidget()
         self.pages.addWidget(ready)
@@ -653,6 +720,25 @@ class GameCard(Card):
     def show_ready(self, games: list[Finished]) -> None:
         for n, button in enumerate(self.ready_games):
             button.show_game(games[n] if n < len(games) else None)
+
+    def fit(self) -> None:
+        """The cover is as high as the card. The disc is beside it if the text keeps its room."""
+        width, height, space = self.page.width(), self.page.height(), 22
+        tall = max(COVER[1], min(height, 560, int((width - space - 340) * 1.4),
+                                 int(width * 0.37 * 1.4)))
+        cover = round(tall / 1.4)
+        disc = min(round(cover * 0.72), width - cover - 2 * space - 390)
+        self.art.set_sizes((cover, tall), disc if disc >= 110 else 0, space)
+        left = self.art.width() + space
+        self.panel.setFixedWidth(max(1, width - left))
+        self.panel.setGeometry(left, 0, width - left, height)
+        self.notes.setVisible(bool(self.notes.text()))
+        room = width - left - self.texts.contentsMargins().right()
+        used = sum(widget.heightForWidth(room) + self.texts.spacing()
+                   for widget in (self.title, self.details, self.steps, self.notes)
+                   if widget is not self.notes or self.notes.text())
+        # The spaces below the details, the steps and the notes.
+        self.facts.fit(room, height - used - 3 * (9 + self.texts.spacing()) - 4)
 
     def add_action(self, button: QPushButton) -> None:
         self.row.insertWidget(len(self.actions), button)
@@ -664,8 +750,8 @@ class GameCard(Card):
         for button in (*self.actions, self.more, self.close_button):
             button.ensurePolished()
         inside = self.column.contentsMargins()
-        room = (self.width() - inside.left() - inside.right() - self.art.sizeHint().width()
-                - self.both.spacing() - self.close_button.sizeHint().width())
+        room = (self.width() - inside.left() - inside.right()
+                - self.close_button.sizeHint().width())
 
         def fits(buttons: list[QPushButton]) -> bool:
             return sum(one.sizeHint().width() + self.row.spacing() for one in buttons) <= room

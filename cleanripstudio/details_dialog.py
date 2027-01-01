@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
@@ -27,7 +25,7 @@ class DetailsDialog(JobDialog):
                          "anyone can improve on its site.", "Get Details")
         self.game, self.online = game, online
         self.art = GameArt(COVER, DISC)
-        self.art.show_game(replace(game.header, title=game.title), online)
+        self.art.show_game(game.header, online)
         downloads.allowed.connect(self.on_allowed)
         self.title = Text(game.title, "title")
         self.grid = QGridLayout()

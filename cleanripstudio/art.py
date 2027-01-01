@@ -5,9 +5,8 @@ import math
 import threading
 
 from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QConicalGradient, QFont, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextOption,
-                           QTransform)
+from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QWidget
 
 from . import themes
@@ -123,6 +122,14 @@ def _shadow() -> QImage:
             p.setOpacity(0.5)
             p.drawImage(x, y, sharp)
             p.end()
+    # It ends before the picture does, or a large cover would show a straight edge.
+    fade = QLinearGradient(0, 237 * CASE_SCALE, 0, CASE[1] * CASE_SCALE)
+    fade.setColorAt(0, QColor(0, 0, 0))
+    fade.setColorAt(1, QColor(0, 0, 0, 0))
+    p = QPainter(image)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    p.fillRect(image.rect(), fade)
+    p.end()
     return image
 
 
@@ -216,11 +223,11 @@ def _place(rect: QRectF, disc: bool) -> QRectF:
 def arrow_place(rect: QRectF, disc: bool = False) -> tuple[QPointF, float]:
     """The center and the radius of the arrow that offers a download."""
     area = _place(rect, disc)
-    return (area.center() if disc else area.center() - QPointF(0, 12)), area.width() * 0.17
+    return (area.center() if disc else area.center() - QPointF(0, 12)), min(area.width() * 0.17, 34)
 
 
 def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
-               time: float, disc: bool = False, title: str = "") -> None:
+               time: float, disc: bool = False) -> None:
     """active lights up the arrow. time is in seconds, for the animation."""
     text = palette.color(QPalette.ColorRole.WindowText)
     area, shape = _place(rect, disc), QPainterPath()
@@ -243,11 +250,11 @@ def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active:
         p.drawText(area.adjusted(0, area.height() * 0.45, 0, 0), Qt.AlignmentFlag.AlignCenter,
                    "No disc art")
     else:
-        _draw_name(p, area, palette, title)
+        _draw_no_cover(p, area)
 
 
 def draw_small_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
-                     time: float, title: str = "") -> None:
+                     time: float) -> None:
     """The same for a small cover. Only the largest ones have room for words."""
     text = palette.color(QPalette.ColorRole.WindowText)
     area, shape = rect.adjusted(2, 1.5, -2, -1.5), QPainterPath()
@@ -266,34 +273,15 @@ def draw_small_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, a
             p.drawText(QRectF(area.left(), center.y() + radius + 6, area.width(), 20),
                        Qt.AlignmentFlag.AlignCenter, "Internet is off")
     elif state == "missing" and area.width() > 90:
-        _draw_name(p, area, palette, title)
+        _draw_no_cover(p, area)
     elif state == "missing":
         _draw_no_picture(p, area)
 
 
-def _draw_name(p: QPainter, area: QRectF, palette: QPalette, title: str) -> None:
-    """The name of a game that has no cover, so that it does not look like an error."""
-    p.save()
-    room = area.adjusted(8, 8, -8, -8)
-    wrap = QTextOption(Qt.AlignmentFlag.AlignHCenter)
-    wrap.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-
-    def height(text: str) -> float:
-        return p.boundingRect(QRectF(0, 0, room.width(), 1000), text, wrap).height()
-    font, name = p.font(), QFont(p.font())
-    name.setWeight(QFont.Weight.DemiBold)
-    note = height(NO_COVER)
-    p.setFont(name)
-    while len(title) > 1 and height(title) > room.height() - note - 8:
-        title = title.rstrip("…")[:-1].rstrip() + "…"
-    used = height(title) + 8 if title else 0
-    room.setTop(room.top() + (room.height() - used - note) / 2)
-    p.setPen(palette.color(QPalette.ColorRole.WindowText))
-    p.drawText(room, title, wrap)
-    p.setFont(font)
+def _draw_no_cover(p: QPainter, area: QRectF) -> None:
     p.setPen(themes.color("muted"))
-    p.drawText(room.adjusted(0, used, 0, 0), NO_COVER, wrap)
-    p.restore()
+    p.drawText(area.adjusted(8, 8, -8, -8),
+               int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), NO_COVER)
 
 
 def _draw_no_picture(p: QPainter, area: QRectF) -> None:
@@ -437,10 +425,10 @@ class ArtView(QWidget):
         super().__init__()
         self.setFixedSize(width, height)
         self.disc = disc
-        self.title = ""  # of the game, for one without a picture
         self.state = "missing"
         self.better = False  # a small arrow offers the whole cover
         self.pixmap = QPixmap()
+        self.original = QPixmap()  # before it was scaled
         self.clock = QElapsedTimer()
         self.clock.start()
         self.timer = QTimer(self)
@@ -471,12 +459,23 @@ class ArtView(QWidget):
         self.pixmap = QPixmap()
         self._set("loading")
 
+    def set_size(self, width: int, height: int) -> None:
+        if (width, height) != (self.width(), self.height()):
+            self.setFixedSize(width, height)
+            if self.state == "ready":
+                self.scale()
+            self.update()
+
     def show_picture(self, pixmap: QPixmap) -> None:
+        self.original = pixmap
+        self.scale()
+        self._set("ready")
+
+    def scale(self) -> None:
         ratio = self.devicePixelRatioF()
-        self.pixmap = pixmap.scaled(self.size() * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+        self.pixmap = self.original.scaled(self.size() * ratio, Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
         self.pixmap.setDevicePixelRatio(ratio)
-        self._set("ready")
 
     def show_data(self, data: bytes, system: str) -> None:
         """Show a downloaded picture, a cover as a case in 3D, or that there is none."""
@@ -543,8 +542,7 @@ class ArtView(QWidget):
                 _draw_arrow(p, center, 15, self.underMouse() or self.hasFocus(), 0.85)
             return
         draw_empty(p, QRectF(self.rect()), self.palette(), self.state,
-                   self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc,
-                   self.title)
+                   self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc)
 
 
 class Downloads(QObject):
@@ -624,13 +622,21 @@ class GameArt(QWidget):
         downloads.finished.connect(self.on_change)
         downloads.allowed.connect(self.on_allowed)
 
+    def set_sizes(self, cover: tuple[int, int], disc: int, space: int) -> None:
+        """disc is its width, or 0 without room for it."""
+        self.cover.set_size(*cover)
+        self.disc.setVisible(disc > 0)
+        if disc:
+            self.disc.set_size(disc, disc)
+        self.layout().setSpacing(space)
+        self.setFixedSize(cover[0] + (disc + space if disc else 0), cover[1])
+
     def on_allowed(self) -> None:
         self.online = True
         self.refresh()
 
     def show_game(self, header: DiscHeader, online: bool) -> None:
         """Show the saved pictures. The others can be downloaded, if the internet is allowed."""
-        self.cover.title = header.title
         same = (header.game_id, header.system) == (self.header.game_id, self.header.system)
         if same and online == self.online:
             return

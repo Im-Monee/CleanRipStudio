@@ -8,6 +8,8 @@ last five games. The full list is only in the library.
 * **Ready to Start** has one button for all that is new in the folder: dumps to merge and games to
   check. Click on one of them to start only that. While a game runs, its steps and progress are here.
   When every game is checked, you see the covers of the newest ones.
+* A game that you open is shown with its cover, its file, and its checksums. If you downloaded the
+  game details, you also see the year, the genre, and more. A larger window shows more of this.
 * A cover that is not saved has an arrow here, too. Click it to download the cover from GameTDB.
   If internet access is off, the arrow is faint, and a click asks whether to turn it on.
 * **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
@@ -93,7 +95,7 @@ choice. The dot on a cover has the color of its Redump result. Double-click a ga
 The arrow on a game downloads its cover, and *Get Missing Covers* downloads all of them. Each cover
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
 time to all at once. If GameTDB refuses some, their arrows come back, and you can try again. A game
-without a cover on GameTDB shows its name and *No cover available*.
+without a cover on GameTDB shows *No cover available*.
 
 ### Rename files
 
