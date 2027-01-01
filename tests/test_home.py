@@ -284,7 +284,7 @@ def test_arrow_of_a_cover_that_fails_or_is_missing(no_covers):
         until(window, lambda state=state: window.covers.states[game_id] == state)
         window.fail = False
     assert window.asked == [game_id, game_id]
-    window.settings["online"] = False  # the other arrows are crossed out
+    window.settings["online"] = False  # the other arrows are faint
     window.show_home()
     until(window, lambda: set(window.covers.states.values()) == {"missing"})
     art.downloads.missing.clear()

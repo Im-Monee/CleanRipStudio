@@ -311,16 +311,16 @@ def _draw_no_picture(p: QPainter, area: QRectF) -> None:
 
 def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
                 solid: float = 0, off: bool = False) -> None:
-    """solid is for an arrow on a picture, which needs a background. off crosses it out."""
-    color = "muted" if off else "accent"
-    p.setPen(QPen(themes.color(color), 1.5))
-    p.setBrush(themes.color("fill") if active and not off
-               else themes.color("base", solid) if solid
-               else themes.color(color, 0.3 if active else 0.16 if not off else 0.08))
+    """solid is for an arrow on a picture, which needs a background. off makes it fainter."""
+    p.save()
+    if off:
+        p.setOpacity(0.7 if active else 0.4)
+        active = False
+    p.setPen(QPen(themes.color("accent"), 1.5))
+    p.setBrush(themes.color("fill") if active else themes.color("base", solid) if solid
+               else themes.color("accent", 0.16))
     p.drawEllipse(center, radius, radius)
-    front = themes.color("text" if active else "muted") if off else themes.color(
-        "on" if active else "accent")
-    pen = QPen(front, radius * 0.13)
+    pen = QPen(themes.color("on" if active else "accent"), radius * 0.13)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -328,17 +328,10 @@ def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
 
     def line(*points: tuple[float, float]) -> None:
         p.drawPolyline([center + QPointF(x, y) * radius for x, y in points])
-    if off:  # a larger arrow without the tray, so that it can be read below the bar
-        line((0, -0.56), (0, 0.54))
-        line((-0.42, 0.12), (0, 0.56), (0.42, 0.12))
-        pen.setColor(themes.color("warn"))
-        pen.setWidthF(radius * 0.16)
-        p.setPen(pen)
-        line((-0.68, -0.68), (0.68, 0.68))
-        return
     line((0, -0.5), (0, 0.2))
     line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
     line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
+    p.restore()
 
 
 def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool,
