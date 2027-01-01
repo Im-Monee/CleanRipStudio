@@ -35,7 +35,7 @@ def plan(games: list[library.Game], kind: str, folder: Path | None = None) -> li
     """Each copy goes beside its ISO, or in the folder given. Files are never replaced."""
     copies, taken = [], set()
     for game in games:
-        target = (folder or game.path.parent) / f"{game.title}.{kind}"
+        target = (folder or game.path.parent) / f"{game.file_title}.{kind}"
         copies.append(copy := Copy(game, target))
         if game.kind != "ISO":
             copy.outcome = LeftOut(f"Already a {game.kind} file")

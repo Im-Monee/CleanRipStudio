@@ -9,7 +9,7 @@ from threading import Event
 
 from . import export, records
 from .dump import (DiscHeader, Dump, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
-                   read_header)
+                   read_header, safe_name)
 from .merge import HashMismatch, Progress, Result, file_stamp, hash_file
 from .online import RedumpResult, check_redump, saved_names
 
@@ -45,6 +45,11 @@ class Game:
             return stem
         folder = re.match(r"^(.+?) ?\[[^\]]+\]$", self.path.parent.name)
         return folder[1] if folder else self.header.title or stem
+
+    @property
+    def file_title(self) -> str:
+        """For a new file: the title on the disc can have characters that a file name cannot."""
+        return safe_name(self.title) or self.path.stem
 
     @property
     def files(self) -> list[Path]:

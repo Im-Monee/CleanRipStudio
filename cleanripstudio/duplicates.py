@@ -52,6 +52,8 @@ class Group:
 def find(games: list[Game]) -> list[Group]:
     groups: dict[tuple, list[Game]] = {}
     for game in games:
+        if game.path.is_symlink():
+            continue  # not a copy: without the real file there is nothing left
         header = game.header
         key = header.system, header.game_id, header.disc_number, header.version
         groups.setdefault(key, []).append(game)

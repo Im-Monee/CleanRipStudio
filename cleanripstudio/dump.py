@@ -352,13 +352,20 @@ def _folders(root: Path) -> Iterator[Path]:
 
 def scan(root: Path) -> list[Dump]:
     """Find every finished dump in a folder: one dump, 'cleanrip', or the whole SD."""
-    found = []
+    found, problem = [], None
     for folder in _folders(Path(root)):
         try:
             groups = _dumps_in(folder)
-            found += [_build(n, p, len(groups)) for n, p in groups.items()]
-        except PermissionError:
+        except OSError as error:
+            problem = error
             continue
+        for name, parts in groups.items():
+            try:
+                found.append(_build(name, parts, len(groups)))
+            except OSError as error:  # it does not hide the others
+                problem = error
+    if problem and not found and not isinstance(problem, PermissionError):
+        raise DumpError(f"Cannot read {root}: {problem.strerror or problem}") from problem
     return sorted(found, key=lambda d: d.title.lower())
 
 
@@ -372,7 +379,10 @@ def from_parts(paths: list[Path]) -> Dump:
             raise DumpError(f"File not found: {path}")
     match = _PART.match(paths[0].name) or _ISO.match(paths[0].name)
     name = match["name"] if match else paths[0].stem
-    return _build(name, paths, max(1, len(_dumps_in(paths[0].parent))))
+    try:
+        return _build(name, paths, max(1, len(_dumps_in(paths[0].parent))))
+    except OSError as error:
+        raise DumpError(f"Cannot read {paths[0]}: {error.strerror or error}") from error
 
 
 def from_iso(path: Path) -> Dump:
@@ -394,9 +404,12 @@ def scan_isos(root: Path) -> list[Dump]:
     found = []
     for folder in _folders(Path(root)):
         try:
-            found += [from_iso(p) for p in folder.iterdir()
-                      if _ISO.match(p.name) and not p.name.startswith(".")
-                      and part_number(p) is None and p.is_file()]
-        except PermissionError:
+            paths = list(folder.iterdir())
+        except OSError:
             continue
+        for path in paths:
+            if (_ISO.match(path.name) and not path.name.startswith(".")
+                    and ".partial." not in path.name and part_number(path) is None
+                    and path.is_file()):
+                found.append(from_iso(path))
     return sorted(found, key=lambda d: d.title.lower())

@@ -34,8 +34,9 @@ class Change:
 
 def _can_change(game: Game) -> bool:
     """Loaders find a game by a name like its ID, and a dump belongs to its dumpinfo."""
-    stem = game.path.stem
-    return not (game.damaged or _is_id_name(stem, game.header.game_id) or stem.lower() == "game"
+    stem, game_id = game.path.stem, game.header.game_id
+    return not (game.damaged or _is_id_name(stem, game_id) or stem.lower() == "game"
+                or f"[{game_id}]" in stem.upper()
                 or game.path.with_name(f"{stem}-dumpinfo.txt").exists())
 
 
@@ -144,11 +145,13 @@ def _moved(entries: list[list]) -> dict[Path, Path]:
 def apply(changes: list[Change]) -> tuple[dict[Path, Path], list[str]]:
     """Rename the files. Return the old and new path of each, and a line for each that failed."""
     wanted = [change for change in changes if not change.problem]
-    entries, done, failed = [], [], []
+    entries, done, failed, before = [], [], [], _read()
     try:
         for change in wanted:
-            entries.append([(path, change.target(path), file_stamp(path))
-                            for path in change.game.files])
+            game = change.game  # with its date from when its name was looked up
+            entries.append([(path, change.target(path),
+                             game.stamp if path == game.path else file_stamp(path))
+                            for path in game.files])
         _save(entries)
     except OSError as error:
         raise DumpError(f"Nothing was renamed: {error.strerror or error}") from error
@@ -158,7 +161,7 @@ def apply(changes: list[Change]) -> tuple[dict[Path, Path], list[str]]:
             done.append(files)
         except OSError as error:
             failed.append(f"{files[0][0].name}: {error.strerror or error}")
-    _save(done)
+    _save(done or before)  # if nothing changed, the last renaming can still be taken back
     return _moved(done), failed
 
 

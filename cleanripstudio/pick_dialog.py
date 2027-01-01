@@ -16,6 +16,7 @@ class PickDialog(Dialog):
     """Every dump that can be merged has a check mark at the start."""
 
     WIDTH, HEIGHT = 860, 560  # not from its text: the list scrolls
+    enter = True
 
     def __init__(self, parent: QWidget | None, dumps: list[Dump]):
         super().__init__(parent, "Merge Dumps", "These dumps are in the folder. Check the ones "

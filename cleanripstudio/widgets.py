@@ -7,7 +7,7 @@ import re
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QLabel, QLayout, QLineEdit,
-                               QProgressBar, QScrollArea,
+                               QProgressBar, QPushButton, QScrollArea,
                                QTableWidget, QTableWidgetItem, QHeaderView, QVBoxLayout, QWidget)
 
 from . import themes
@@ -313,6 +313,7 @@ class Dialog(QDialog):
     """A window with a title, a description and a fixed size that always fits its text."""
 
     WIDTH = 660
+    enter = False  # True if Enter starts the main button from every field
 
     def __init__(self, parent: QWidget | None, name: str, description: str):
         super().__init__(parent)
@@ -332,3 +333,10 @@ class Dialog(QDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.fit()
+
+    def keyPressEvent(self, event) -> None:
+        """Without this, Enter in a field presses the first button of the window."""
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not self.enter
+                and not isinstance(self.focusWidget(), QPushButton)):
+            return
+        super().keyPressEvent(event)

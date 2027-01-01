@@ -194,7 +194,8 @@ def discs_of_size(size: int, system: str, dump_folder: Path, online: bool) -> li
 @lru_cache(maxsize=8)
 def _names(path: Path, _date: int) -> dict[str, str]:
     return {rom.get("sha1", "").lower(): game.get("name", "")
-            for game in ET.parse(path).getroot().iter("game") for rom in game.iter("rom")}
+            for game in ET.parse(path).getroot().iter("game") for rom in game.iter("rom")
+            if rom.get("sha1")}
 
 
 def saved_names(system: str, folder: Path) -> dict[str, str]:

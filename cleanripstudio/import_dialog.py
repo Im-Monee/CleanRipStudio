@@ -17,6 +17,8 @@ from .widgets import Dialog, PathField, Text
 class ImportDialog(Dialog):
     """After it is accepted, jobs holds the games to import."""
 
+    enter = True
+
     def __init__(self, parent: QWidget | None, settings: dict, card: str):
         super().__init__(parent, "Import SD Card",
                          "Merges, verifies, and saves every game on the card. Games that are "

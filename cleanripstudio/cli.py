@@ -86,7 +86,8 @@ def ask_numbers(count: int) -> list[int]:
 
 def ask_path(question: str) -> Path | None:
     answer = input(f"{question} (empty to go back): ").strip().strip("\"'")
-    return Path(answer).expanduser() if answer else None
+    # It can be saved in the settings, so it must not depend on the folder of the terminal.
+    return Path(answer).expanduser().absolute() if answer else None
 
 
 ###########
@@ -1162,6 +1163,9 @@ def main(argv: list[str]) -> int:
                     about, every, anything):
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # not every terminal has all the letters
     settings = config.load()
     records.start()
     if not args.command:
@@ -1230,6 +1234,9 @@ def main(argv: list[str]) -> int:
                             args.delete_parts) else 1
     except DumpError as error:
         print(f"ERROR: {error}")
+        return 1
+    except OSError as error:
+        print(f"ERROR: {error.strerror or error}")
         return 1
     except (EOFError, KeyboardInterrupt):
         print()

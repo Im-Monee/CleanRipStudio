@@ -100,8 +100,8 @@ before anything changes, and you choose the files.
 * Simple names are like those of merged games. Full names also have the region and the languages. Two
   versions of a game in one folder always get their full names.
 * A file is never replaced. All the files of a split game are renamed together.
-* Files that are named like the game ID stay as they are because USB loaders need that name. So do files
-  that belong to a CleanRip dump.
+* Files that are named like the game ID or have it in brackets stay as they are because USB loaders
+  need that name. So do files that belong to a CleanRip dump.
 * *Undo Last Renaming* gives the old names back, even after the program was closed. A file that changed
   in the meantime is left alone.
 

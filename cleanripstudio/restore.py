@@ -26,11 +26,12 @@ def disc_size(game: Game) -> int:
             return int.from_bytes(f.read(8), "big")
     if game.header.system == "gc":
         return 0x0AE0B0 * 2048
-    return next(size for size in sorted(DISC_SIZES)[1:] if game.size <= size + 2**26)
+    sizes = sorted(DISC_SIZES)
+    return next((size for size in sizes[1:] if game.size <= size + 2**26), sizes[-1])
 
 
 def suggested_path(game: Game) -> Path:
-    return game.path.with_name(f"{game.title}.iso")
+    return game.path.with_name(f"{game.file_title}.iso")
 
 
 #################

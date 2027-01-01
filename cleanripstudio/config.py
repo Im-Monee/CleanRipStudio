@@ -78,4 +78,6 @@ def load() -> dict:
 def save(settings: dict) -> None:
     path = config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2), "utf-8")
+    temp = path.with_suffix(".tmp")  # an interrupted write does not lose the old settings
+    temp.write_text(json.dumps(settings, indent=2), "utf-8")
+    temp.replace(path)
