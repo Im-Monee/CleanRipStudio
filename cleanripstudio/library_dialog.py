@@ -7,14 +7,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget,
+                               QVBoxLayout, QWidget)
 
 from . import export, library, themes
 from .art import GameArt, downloads
-from .details_dialog import DetailsDialog
 from .dump import DumpError, gigabytes, plural
 from .duplicates_dialog import DuplicatesDialog
+from .facts import Facts, open_page
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
 from .online import RedumpResult
@@ -30,7 +31,7 @@ class LibraryDialog(JobDialog):
     checked = Signal(int)
     renamed = Signal(object)  # the old and new path of each game
 
-    WIDTH, HEIGHT = 1200, 740  # not from its text: the list scrolls
+    WIDTH, HEIGHT = 1200, 780  # not from its text: the list scrolls
 
     def __init__(self, parent: QWidget | None, folder: str, online: bool,
                  view: str = "list", parallel: int = 4):
@@ -128,13 +129,11 @@ class LibraryDialog(JobDialog):
         self.columns = Columns(self.table)
         self.table.itemSelectionChanged.connect(self.show_game)
         self.table.itemChanged.connect(lambda: self.refresh())
-        self.table.cellDoubleClicked.connect(lambda: self.open_details())
         self.wall = Wall()
         self.wall.parallel = parallel
         self.wall.set_online(online)
         downloads.allowed.connect(self.on_allowed)
         self.wall.currentRowChanged.connect(self.on_wall_row)
-        self.wall.itemActivated.connect(lambda: self.open_details())
         self.wall.changed.connect(self.on_cover)
         self.wall.counted.connect(self.show_downloads)
 
@@ -142,10 +141,11 @@ class LibraryDialog(JobDialog):
         # The wall downloads the covers, so that both show the same.
         self.art.cover.clicked.disconnect()
         self.art.cover.clicked.connect(lambda: self.wall.download([self.current()], True))
-        self.title, self.details = Text(style="title"), Text(style="muted")
-        self.details_button = QPushButton("Game Details…")
-        self.details_button.setToolTip("Year, developer, genre, players, and story")
-        self.details_button.clicked.connect(lambda: self.open_details())
+        self.title, self.details, self.facts = Text(style="title"), Text(), Facts()
+        self.page_button = QPushButton("Open on GameTDB")
+        self.page_button.setToolTip("The page of this game, where you can also improve it")
+        self.page_button.clicked.connect(
+            lambda: open_page(self.current().header.game_id))
         self.show_button = QPushButton("Show in Folder")
         self.show_button.clicked.connect(lambda: self.show_in_folder())
         self.export_button = QPushButton("Export…")
@@ -163,20 +163,28 @@ class LibraryDialog(JobDialog):
         self.copies_button.clicked.connect(lambda: self.export_chosen())
         self.bottom.insertWidget(self.bottom.count() - 1, self.copies_button)
         side = QVBoxLayout()
+        side.setContentsMargins(0, 0, 4, 0)
         side.setSpacing(10)
         side.addWidget(self.art)
-        for label in (self.title, self.details):
-            side.addWidget(label)
-        side.addWidget(self.details_button)
-        side.addWidget(self.show_button)
-        side.addWidget(self.export_button)
-        side.addWidget(self.restore_button)
+        for widget in (self.title, self.details, self.facts):
+            side.addWidget(widget)
         side.addStretch()
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        buttons.addWidget(self.export_button, 0, 0)
+        buttons.addWidget(self.restore_button, 0, 0)  # only one of these two is shown
+        buttons.addWidget(self.show_button, 0, 1)
+        buttons.addWidget(self.page_button, 1, 0, 1, 2)
+        beside = QVBoxLayout()
+        beside.setSpacing(10)
+        self.panel = side_panel(side, 304)
+        beside.addWidget(self.panel, 1)
+        beside.addLayout(buttons)
         middle = QHBoxLayout()
         middle.setSpacing(16)
         middle.addWidget(self.table, 1)
         middle.addWidget(self.wall, 1)
-        middle.addWidget(side_panel(side, 304))
+        middle.addLayout(beside)
         self.column.addLayout(top)
         self.column.addLayout(filters)
         self.column.addLayout(middle, 1)
@@ -386,6 +394,7 @@ class LibraryDialog(JobDialog):
 
     def show_game(self) -> None:
         self.show_details()
+        self.panel.verticalScrollBar().setValue(0)
         self.refresh()
         self.wall.blockSignals(True)
         self.wall.setCurrentRow(self.table.currentRow())
@@ -396,33 +405,34 @@ class LibraryDialog(JobDialog):
 
     def show_details(self) -> None:
         game = self.current()
-        for widget in (self.art, self.details_button, self.show_button):
+        for widget in (self.art, self.facts, self.show_button):
             widget.setVisible(game is not None)
+        self.page_button.setVisible(game is not None and bool(game.header.game_id))
         self.export_button.setVisible(game is not None and game.kind == "ISO")
         self.restore_button.setVisible(game is not None and game.kind != "ISO")
         self.title.setText(game.title if game else "")
-        text = f"{game.path.name}\n{game.header.system_name}" if game else ""
+        notes = []
         if game and game.damaged:
-            text += ("\n\nThe data is not the same as the last time it was read, so the file went "
-                     "bad on the drive. Replace it with a good copy.")
-        elif game and game.record and game.record.name:
-            text += f"\n\nRedump: {game.record.name}"
+            notes.append("The data is not the same as the last time it was read, so the file went "
+                         "bad on the drive. Replace it with a good copy.")
         elif game and game.kind != "ISO" and game.record and game.record.status == "no_match":
-            text += ("\n\nMany programs leave out unused data when they compress files. The game can "
-                     "be fine, but Redump cannot confirm it.")
+            notes.append("Many programs leave out unused data when they compress files. The game "
+                         "can be fine, but Redump cannot confirm it.")
         if game and game.missing:
-            text += f"\n\n{library.missing_text(game)}: it is not in this folder."
-        self.details.setText(text)
+            notes.append(f"{library.missing_text(game)}: it is not in this folder.")
+        self.show_notes(notes)
+        if not game:
+            return
+        header, record = game.header, game.record
+        self.facts.show_game(header.game_id, [
+            ("File", game.path.name), ("Console", header.system_name), ("Region", header.region),
+            ("Size", gigabytes(game.size)),
+            *([("Redump", record.name)] if record and record.name else [])],
+            record.hashes if record else {}, self.online)
 
-    def open_details(self) -> None:
-        if game := self.current():
-            DetailsDialog(self, game, self.online).exec()
-            self.art.refresh()  # its pictures may be new
-            if self.wall.states.get(game.header.game_id) == "missing":
-                self.wall.states.pop(game.header.game_id)
-            self.show_game()
-            if self.view == "covers":
-                self.wall.load()
+    def show_notes(self, notes: list[str]) -> None:
+        self.details.setText("\n\n".join(notes))
+        self.details.setVisible(bool(notes))
 
     def open_duplicates(self) -> None:
         dialog = DuplicatesDialog(self, self.games)
@@ -470,7 +480,7 @@ class LibraryDialog(JobDialog):
         busy, game, count = self.cancel is not None, self.current(), len(self.selected())
         for widget in (self.folder_button, self.refresh_button, self.table, self.select_all,
                        self.search, self.system, self.region, self.status, self.restore_button,
-                       self.wall, self.details_button, self.duplicates_button, self.list_button,
+                       self.wall, self.duplicates_button, self.list_button,
                        self.wall_button, self.rename_button):
             widget.setEnabled(not busy)
         self.duplicates_button.setVisible(bool(self.games))
@@ -528,5 +538,6 @@ class LibraryDialog(JobDialog):
         errors = outcome if isinstance(outcome, list) else [str(outcome)]
         if errors and not isinstance(outcome, Cancelled):
             self.progress.setFormat("Failed")
-            self.details.setText("\n\n".join(errors))
+            self.show_notes(errors)
+            self.panel.verticalScrollBar().setValue(0)
         self.show_summary()

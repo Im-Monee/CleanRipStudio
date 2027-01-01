@@ -153,8 +153,7 @@ class Wall(QListWidget):
 
     @staticmethod
     def tip(game: Game) -> str:
-        return (f"{game.title}\n{game.kind}  ·  {game.header.region}  ·  {game.status[0]}\n"
-                "Double-click for the details")
+        return f"{game.title}\n{game.kind}  ·  {game.header.region}  ·  {game.status[0]}"
 
     def set_state(self, game_id: str, state: str) -> None:
         self.states[game_id] = state

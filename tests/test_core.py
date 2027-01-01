@@ -21,6 +21,9 @@ def isolated(tmp_path, monkeypatch):
     if art := sys.modules.get("cleanripstudio.art"):
         art.downloads.active.clear()
         art.downloads.missing.clear()
+    if facts := sys.modules.get("cleanripstudio.facts"):
+        facts.database.forget()
+        facts.database.busy, facts.database.error = False, ""
 
 
 def make(folder, name="Super Mario Galaxy 2 (Europe) (En,Fr,De,Es,It)", sums=True,

@@ -22,7 +22,7 @@ GAP = "\u200b"  # invisible: a line may break here
 def breakable(text: str) -> str:
     """Let long paths and file names continue on the next line."""
     text = re.sub(r"(?<=[/\\_.\-])(?=\w)", GAP, text)
-    return re.sub(r"(\w{30})(?=\w)", rf"\1{GAP}", text)
+    return re.sub(r"(\w{20})(?=\w)", rf"\1{GAP}", text)
 
 
 class Text(QLabel):
@@ -290,6 +290,14 @@ def side_panel(layout: QLayout, width: int) -> QScrollArea:
     panel.viewport().setAutoFillBackground(False)
     content.setAutoFillBackground(False)
     return panel
+
+
+def divider() -> QWidget:
+    line = QWidget()
+    line.setObjectName("divider")
+    line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    line.setFixedHeight(1)
+    return line
 
 
 ################

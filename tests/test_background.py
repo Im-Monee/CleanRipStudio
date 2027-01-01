@@ -57,9 +57,9 @@ def test_a_download_goes_on_when_another_game_is_shown(window, two_games):  # no
     assert (art.cover.state, art.disc.state) == ("ready", "ready")
 
 
-def test_pictures_stay_when_the_details_are_closed(tmp_path, window, sizes, gametdb,  # noqa: F811
+def test_pictures_stay_when_the_page_is_read_again(tmp_path, window, sizes, gametdb,  # noqa: F811
                                                    monkeypatch):
-    from cleanripstudio import art, details_dialog
+    from cleanripstudio import art
     disc_image(tmp_path / "Known.iso")
     dialog = open_library(window, tmp_path, True, "list")
     dialog.art.cover.clicked.emit()
@@ -68,9 +68,8 @@ def test_pictures_stay_when_the_details_are_closed(tmp_path, window, sizes, game
            and not dialog.wall.downloading)
     changes = []
     monkeypatch.setattr(art.ArtView, "_set", lambda view, state: changes.append(state))
-    monkeypatch.setattr(details_dialog.DetailsDialog, "exec", lambda _: None)
     changes.clear()
-    dialog.open_details()
+    dialog.show_game()
     window.refresh_pictures()
     assert "loading" not in changes and dialog.art.cover.state == "ready"
     monkeypatch.undo()

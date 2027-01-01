@@ -17,16 +17,16 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
-from . import __version__, awake, card, config, details, diagnose, dropped, library, records, themes
+from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
 from .art import LogoView, downloads
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, merged, plan, run_all, status, summary
 from .copies_dialog import CopiesDialog
-from .details_dialog import DetailsDialog
 from .diagnose_dialog import DiagnoseDialog
 from .dump import (DiscHeader, Dump, DumpError, from_iso, from_parts, gigabytes, part_number,
                    plural, scan)
 from .export_dialog import ExportDialog
+from .facts import open_page
 from .home import (RECENT, RECENT_COVER, Activity, AttentionCard, Finished, GameButton, GameCard,
                    SmallCovers, icon)
 from .import_dialog import ImportDialog
@@ -67,7 +67,6 @@ class Signals(QObject):
     all_done = Signal(list)  # every Job
     new_version = Signal(str)
     cards = Signal(list)  # folders of connected SD cards
-    details = Signal(str, object)  # game ID, details.Details or None
 
 
 #################
@@ -234,8 +233,6 @@ class Window(QMainWindow):
         self.signals.all_done.connect(self.on_all_done)
         self.signals.new_version.connect(self.on_new_version)
         self.signals.cards.connect(self.on_cards)
-        self.signals.details.connect(self.on_details)
-        self.details: dict[str, details.Details | None] = {}  # by game ID
         self.cards: list[Path] = []  # connected SD cards with dumps
         self.looking = False  # for SD cards
         self.setWindowTitle("CleanRip Studio")
@@ -384,11 +381,14 @@ class Window(QMainWindow):
         self.restore_button.setToolTip("Write the ISO of this compressed game")
         self.damage_button = button("Find the Damage…", self.open_diagnose)
         self.damage_button.setToolTip("Show where this dump is damaged")
+        self.page_button = button("Open on GameTDB",
+                                  lambda: open_page(self.on_card.header.game_id))
+        self.page_button.setToolTip("The page of this game, where you can also improve it")
         self.repair_button = button("Repair Dump…", self.open_repair)
         self.repair_button.setToolTip("Combine this dump with another one of the same disc")
         for widget in (self.merge_button, self.repair_button, self.damage_button,
                        self.restore_button, self.export_button, self.folder_button,
-                       self.redump_button):
+                       self.redump_button, self.page_button):
             self.game.add_action(widget)
         self.attention = AttentionCard(self.covers)
         self.attention.chosen.connect(self.show_finished)
@@ -690,8 +690,7 @@ class Window(QMainWindow):
             dump.header for dump in (merge + check)[:GameCard.READY]]
 
     def refresh_pictures(self) -> None:
-        """Pictures may be new or deleted, and the details of the games too."""
-        self.details.clear()
+        """Pictures may be new or deleted."""
         self.game.art.refresh()
         self.covers.forget_deleted(self.headers())
         row = self.game.ready_covers
@@ -796,8 +795,9 @@ class Window(QMainWindow):
         for n, button in enumerate(self.recent):
             button.show_game(last[n] if n < len(last) else None)
             button.lock(busy)
-        for _, button, _ in self.attention.rows:
+        for _, button, action in self.attention.rows:
             button.lock(busy)
+            action.setEnabled(not busy or action.text() == "Repair Dump…")  # it has a window
         for widget in (*self.start_actions, *self.activities[:3]):
             widget.setEnabled(not busy and not self.scanning)
         self.show_notices()
@@ -887,17 +887,13 @@ class Window(QMainWindow):
         action = self.attention.action(game)
         if action == "Repair Dump…":
             self.open_repair(game.dump)
-        elif action == "Game Details…":
-            try:
-                DetailsDialog(self, open_game(game.place), self.settings["online"]).exec()
-            except DumpError as error:
-                QMessageBox.warning(self, "Cannot Open the Game", str(error))
-            self.refresh_pictures()
         else:
             self.show_finished(game)
 
     def show_dump(self, dump: Dump) -> None:
         """The card with one game: it runs, it is ready, or it has a result."""
+        if dump is not self.on_card:
+            self.game.panel.verticalScrollBar().setValue(0)
         self.on_card = dump
         card, header, info = self.game, dump.header, dump.info
         busy, outcome = self.cancel is not None, self.results.get(self.key(dump))
@@ -917,35 +913,17 @@ class Window(QMainWindow):
         self.show_facts(dump)
 
     def show_facts(self, dump: Dump) -> None:
-        """The file, what GameTDB knows about the game if that is saved, and the checksums."""
-        result, game_id = self.results.get(self.key(dump)), dump.header.game_id
+        result = self.results.get(self.key(dump))
         done = isinstance(result, Result)
         file = result.iso if done else dump.parts[0] if len(dump.parts) == 1 else None
-        facts = [("File", file.name)] if file else []
-        facts += [("Folder", str(file.parent if file else dump.folder)),
-                  ("Size", gigabytes(dump.size))]
-        found = self.details.get(game_id)
-        if game_id and game_id not in self.details:
-            self.details[game_id] = None
-            threading.Thread(target=self.read_details, args=(game_id,), daemon=True).start()
-        facts += found.lines if found else []
-        hashes = result.hashes if done else dump.info.hashes if dump.info else {}
-        facts += [(name, hashes[key]) for key, name in (
-            ("crc32", "CRC32"), ("md5", "MD5"), ("sha1", "SHA-1")) if hashes.get(key)]
-        self.game.facts.set(facts, found.story if found else "")
+        self.game.facts.show_game(
+            dump.header.game_id,
+            [*([("File", file.name)] if file else []),
+             ("Folder", str(file.parent if file else dump.folder)),
+             ("Size", gigabytes(dump.size))],
+            result.hashes if done else dump.info.hashes if dump.info else {},
+            self.settings["online"])
         self.game.fit()
-
-    def read_details(self, game_id: str) -> None:
-        """In a thread: the database takes a moment."""
-        try:
-            self.signals.details.emit(game_id, details.find(game_id))
-        except RuntimeError:
-            pass  # the window was closed
-
-    def on_details(self, game_id: str, found: details.Details | None) -> None:
-        self.details[game_id] = found
-        if found and self.on_card and self.on_card.header.game_id == game_id:
-            self.show_facts(self.on_card)
 
     def show_steps(self, dump: Dump) -> None:
         errors, warnings = dump.problems()
@@ -1028,7 +1006,8 @@ class Window(QMainWindow):
                   (self.repair_button, damaged),
                   (self.damage_button, damaged and not diagnose.why_not(dump)),
                   (self.restore_button, dump.kind != "ISO"), (self.export_button, iso),
-                  (self.folder_button, done), (self.redump_button, done)]
+                  (self.folder_button, done), (self.redump_button, done),
+                  (self.page_button, bool(dump.header.game_id))]
         busy = self.cancel is not None
         self.game.show_actions([button for button, on in wanted if on and not busy])
 

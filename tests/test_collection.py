@@ -326,19 +326,53 @@ def test_sizes_are_in_the_unit_that_fits():
         "1 byte", "1000 bytes", "2.6 KB", "5.0 MB", "3.0 GB", "1.0 TB"]
 
 
-def test_window_details(tmp_path, window, sizes, gametdb):
-    from cleanripstudio.details_dialog import DetailsDialog
+def test_window_details(tmp_path, window, sizes, gametdb, monkeypatch):
+    from cleanripstudio import facts
+    from cleanripstudio.facts import database
+    window.gui.use_inter(window.app)
+    window.use_theme()
+    pages = []
+    monkeypatch.setattr(facts.QDesktopServices, "openUrl", lambda url: pages.append(url.toString()))
+    box = window.gui.QMessageBox
+    monkeypatch.setattr(box, "question", lambda *a: answer_box)
     disc_image(tmp_path / "Known.iso")
-    dialog = DetailsDialog(window, library.open_game(tmp_path / "Known.iso"), True)
-    dialog.app = window.app
-    dialog.show()
-    assert "Get Details" in dialog.story.text() and dialog.start_button.isVisible()
-    dialog.toggle()
-    wait(dialog)
-    window.app.processEvents()
-    assert dialog.story.text().startswith("A story.") and not dialog.start_button.isVisible()
-    texts = [label.text() for label in dialog.findChildren(type(dialog.story))]
-    assert "Nintendo EAD" in texts and clipped(dialog) == []
+    window.settings["online"] = False
+    dialog = open_library(window, tmp_path, False, "list")
+    settle(window, lambda: not database.reading)
+
+    def texts(shown):
+        return [label.text() for row in shown.rows for label in row if label.isVisibleTo(shown)]
+    shown = dialog.facts
+    assert "Known.iso" in texts(shown) and "2.5 MB" in shown.story.text()
+    answer_box = box.StandardButton.No
+    shown.get_button.click()
+    assert not database.busy and not details.saved()
+    answer_box = box.StandardButton.Yes
+    with monkeypatch.context() as broken:
+        broken.setattr(online, "_get", lambda *a: b"<html>")
+        shown.get_button.click()
+        settle(window, lambda: not database.busy)
+    assert "could not be downloaded" in shown.story.text() and shown.get_button.isVisible()
+    shown.download()
+    assert database.busy and shown.story.text() == "Downloading the details…"
+    settle(window, lambda: shown.story.text().startswith("A story."))
+    assert "Nintendo EAD" in texts(shown) and not shown.get_button.isVisible()
+    for _ in range(5):
+        window.app.processEvents()
+    assert clipped(dialog) == []
+    shown.show_game("SB4P01", [("File", "Known.iso")],  # the longest texts
+                    {"crc32": "d" * 8, "md5": "d" * 32, "sha1": "d" * 40}, True)
+    for _ in range(5):
+        window.app.processEvents()
+    assert dialog.panel.widget().width() <= dialog.panel.viewport().width()
+    dialog.page_button.click()
+    window.show_new(library.open_game(tmp_path / "Known.iso").as_dump())
+    settle(window, lambda: "Nintendo EAD" in texts(window.game.facts))
+    window.page_button.click()
+    assert pages == ["https://www.gametdb.com/Wii/SB4P01"] * 2
+    os.utime(details._file(), (1, 1))
+    shown.refresh()
+    assert shown.get_button.text() == "Update Details" and shown.get_button.isVisible()
     dialog.close()
 
 

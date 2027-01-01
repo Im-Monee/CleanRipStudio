@@ -8,8 +8,8 @@ last five games. The full list is only in the library.
 * **Ready to Start** has one button for all that is new in the folder: dumps to merge and games to
   check. Click on one of them to start only that. While a game runs, its steps and progress are here.
   When every game is checked, you see the covers of the newest ones.
-* A game that you open is shown with its cover, its file, and its checksums. If you downloaded the
-  game details, you also see the year, the genre, and more. A larger window shows more of this.
+* A game that you open is shown with its cover, its file, its [details](#game-details), and its
+  checksums. Scroll to see all of them.
 * A cover that is not saved has an arrow here, too. Click it to download the cover from GameTDB.
   If internet access is off, the arrow is faint, and a click asks whether to turn it on.
 * **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
@@ -90,7 +90,7 @@ Many programs leave unused data out of WBFS files. Such a file is not in Redump,
 still be fine.
 
 *List* and *Covers* choose between the list and a wall of covers, and the program remembers your
-choice. The dot on a cover has the color of its Redump result. Double-click a game for its details.
+choice. The dot on a cover has the color of its Redump result. Click a game for its details.
 
 The arrow on a game downloads its cover, and *Get Missing Covers* downloads all of them. Each cover
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
@@ -131,12 +131,12 @@ that console from the packs that GameTDB offers. The window shows the size befor
 
 ## Game details
 
-*Game Details* in the library shows the release date, developer, publisher, genre, players, age
-rating, and story of a game.
+The main window and the library show the release date, developer, publisher, genre, players, age
+rating, and story of the game that you choose. *Open on GameTDB* opens its page.
 
 * They come from [GameTDB](https://www.gametdb.com), a free database that anyone can improve. Some
   games have no story there, and a few are missing.
-* The first time, the program downloads the whole database (about 2.5 MB). GameTDB does not learn
+* *Get Details*, below the file, downloads the whole database once (about 2.5 MB). GameTDB does not learn
   which games you have. After a month, you can update it.
 
 ## Find duplicates

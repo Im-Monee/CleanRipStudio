@@ -112,31 +112,43 @@ def test_settings_say_why_nothing_can_be_downloaded(window):  # noqa: F811
 
 
 def test_the_card_is_filled_and_its_buttons_are_on_the_left(window, folder, monkeypatch):  # noqa: F811
-    from cleanripstudio import details
+    from cleanripstudio import details, facts
     known = details.Details("Good", "June 11, 2010", "Nintendo", "Nintendo", "Platform", "1 to 2",
                             "PEGI 3", "A long story about a game. " * 60)
     monkeypatch.setattr(details, "find", lambda game_id: known)
-    window.details.clear()
+    facts.database.forget()
     window.show_finished(next(g for g in window.last_games() if g.dump.title == "Good"))
-    until(window, lambda: any(window.details.values()))
-    card, shown, sizes = window.game, [], []
+    until(window, lambda: any(facts.database.known.values()))
+    card, shapes = window.game, []
     for width, height in ((1180, 780), (1500, 950), (1916, 1000), (1180, 780)):
         window.resize(width, height)
         settle(window.app)
-        assert clipped(window) == [] and card.panel.verticalScrollBar().maximum() == 0
+        assert clipped(window) == []
         buttons = [b for b in (*card.actions, card.more, card.close_button) if b.isVisible()]
         places = [b.mapTo(card, b.rect().topLeft()).x() for b in buttons]
         assert places[0] == card.heading.mapTo(card, card.heading.rect().topLeft()).x()
         for n in range(1, len(buttons)):
             assert places[n] == places[n - 1] + buttons[n - 1].width() + card.row.spacing()
         assert card.art.height() >= card.page.height() * 0.85 or width == 1500
-        shown.append([name.text() for name, _ in card.facts.rows if name.isVisible()])
-        sizes.append(window.size())
-    assert sizes[0] == sizes[3] and shown[0] == shown[3]  # a large cover does not hold it open
-    assert shown[0][:3] == ["File", "Folder", "Size"] and len(shown[0]) < len(shown[2])
+        # All of it is there at every size. In a small window, it scrolls.
+        assert [name.text() for name, _ in card.facts.rows if name.isVisible()] == [
+            "File", "Folder", "Size", "Released", "Developer", "Publisher", "Genre", "Players",
+            "Rating", "CRC32", "SHA-1"]
+        assert card.facts.story.text() == known.story
+        assert card.panel.verticalScrollBar().maximum() > 0
+        shapes.append(window.size())
+    assert shapes[0] == shapes[3]  # a large cover does not hold it open
     window.resize(1916, 1000)
     settle(window.app)
-    assert card.art.disc.isVisible() and "SHA-1" in shown[2] and "Genre" in shown[2]
-    window.resize(1916, 1100)
+    assert card.art.disc.isVisible()
+
+
+def test_game_details_open_in_the_card(window, folder):  # noqa: F811
     settle(window.app)
-    assert card.facts.text.isVisible() and card.facts.text.text().endswith("…")
+    row = next(row for row in window.attention.rows if row[2].text() == "Game Details")
+    row[2].click()
+    assert window.shown.title == row[1].game.dump.title and window.game.facts.isVisible()
+    window.cancel = object()
+    window.show_home()
+    assert [action.isEnabled() for _, _, action in window.attention.rows] == [True, False, False]
+    window.cancel = None

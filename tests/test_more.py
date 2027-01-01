@@ -441,7 +441,7 @@ def test_missing_disc_on_the_main_window(tmp_path, window, sizes, capsys):  # no
     until(window, lambda: not window.listing)
     [game] = window.problems()
     assert game.words == ("Disc 1 Missing", "warn")
-    assert window.attention.rows[0][2].text() == "Game Details…"
+    assert window.attention.rows[0][2].text() == "Game Details"
     window.attention.rows[0][1].click()
     assert "Disc 1 Missing" in window.game.notes.text()
     assert window.merge_button.text() == "Check with Redump"

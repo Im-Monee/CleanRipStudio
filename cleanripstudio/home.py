@@ -16,11 +16,12 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
 from . import batch, themes
 from .art import OFF, GameArt, LogoView, downloads, draw_small_empty
 from .dump import DiscHeader, Dump, plural
+from .facts import Facts
 from .merge import HashMismatch, Result
 from .online import COVER_KINDS, find_art, saved_kind
 from .steps import Steps
 from .wall import Wall
-from .widgets import ProgressBar, Text, shorten, side_panel
+from .widgets import ProgressBar, Text, divider, shorten, side_panel
 
 SMALL_COVER = QSize(26, 36)  # in a list
 ROW = 46  # the height of a row with such a cover
@@ -527,14 +528,6 @@ class Covers(QWidget):
             self.covers.draw(p, place, self.games[n].game_id, n == self.hovered)
 
 
-def divider() -> QWidget:
-    line = QWidget()
-    line.setObjectName("divider")
-    line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-    line.setFixedHeight(1)
-    return line
-
-
 #############
 # The cards #
 #############
@@ -554,67 +547,6 @@ class Card(QFrame):
         self.top = QHBoxLayout()
         self.top.addWidget(self.heading, 1)
         self.column.addLayout(self.top)
-
-
-class Facts(QWidget):
-    """What is known about a game: names and values, and its story. Only what fits is shown."""
-
-    def __init__(self):
-        super().__init__()
-        self.rows: list[tuple[Text, Text]] = []
-        self.count, self.story = 0, ""
-        self.grid = QGridLayout()
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(14)
-        self.grid.setVerticalSpacing(6)
-        self.grid.setColumnStretch(1, 1)
-        self.grid.setColumnMinimumWidth(0, self.NAMES)
-        self.text = Text(style="muted")
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(12)
-        column.addWidget(divider())
-        column.addLayout(self.grid)
-        column.addWidget(self.text)
-
-    NAMES = 72  # the width of the names
-
-    def set(self, facts: list[tuple[str, str]], story: str) -> None:
-        self.count, self.story = len(facts), story
-        for n in range(len(self.rows), len(facts)):
-            self.rows.append((Text(style="muted"), Text()))
-            for column, label in enumerate(self.rows[n]):
-                self.grid.addWidget(label, n, column, Qt.AlignmentFlag.AlignTop if column == 0
-                                    else Qt.AlignmentFlag(0))
-        for labels, values in zip(self.rows, facts):
-            for label, value in zip(labels, values):
-                label.setText(value)
-
-    def fit(self, width: int, height: int) -> None:
-        """Show as much as there is room for, in this order."""
-        left, full = height - 13, True
-        for n, (name, value) in enumerate(self.rows):
-            needed = value.heightForWidth(width - self.NAMES - 14) + 6 if n < self.count else 0
-            full = full and needed <= left
-            for label in (name, value):
-                label.setVisible(full and n < self.count)
-            left -= needed if full else 0
-        left -= 12
-        lines = self.text.fontMetrics().lineSpacing() * 3
-        story = self.story if full and left >= lines else ""
-        self.text.setText(story)
-        if story and self.text.heightForWidth(width) > left:
-            short, long = 0, len(story)
-            while long - short > 1:
-                middle = (short + long) // 2
-                self.text.setText(story[:middle].rstrip(" .,;") + "…")
-                if self.text.heightForWidth(width) <= left:
-                    short = middle
-                else:
-                    long = middle
-            self.text.setText(story[:short].rsplit(" ", 1)[0].rstrip(" .,;") + "…")
-        self.text.setVisible(bool(story))
-        self.setVisible(self.count > 0 and height > 13 + 6 + lines // 3)
 
 
 class GamePage(QWidget):
@@ -733,12 +665,6 @@ class GameCard(Card):
         self.panel.setFixedWidth(max(1, width - left))
         self.panel.setGeometry(left, 0, width - left, height)
         self.notes.setVisible(bool(self.notes.text()))
-        room = width - left - self.texts.contentsMargins().right()
-        used = sum(widget.heightForWidth(room) + self.texts.spacing()
-                   for widget in (self.title, self.details, self.steps, self.notes)
-                   if widget is not self.notes or self.notes.text())
-        # The spaces below the details, the steps and the notes.
-        self.facts.fit(room, height - used - 3 * (9 + self.texts.spacing()) - 4)
 
     def add_action(self, button: QPushButton) -> None:
         self.row.insertWidget(len(self.actions), button)
@@ -750,7 +676,7 @@ class GameCard(Card):
         for button in (*self.actions, self.more, self.close_button):
             button.ensurePolished()
         inside = self.column.contentsMargins()
-        room = (self.width() - inside.left() - inside.right()
+        room = (self.contentsRect().width() - inside.left() - inside.right()
                 - self.close_button.sizeHint().width())
 
         def fits(buttons: list[QPushButton]) -> bool:
@@ -811,7 +737,7 @@ class AttentionCard(Card):
         text = "Not in Redump" if game.missing else game.words[0]
         if text == "Damaged" and game.dump.kind == "ISO":
             return "Repair Dump…"
-        return "Game Details…" if text in ("Damaged", "Not in Redump") else "Show the Error"
+        return "Game Details" if text in ("Damaged", "Not in Redump") else "Show the Error"
 
     def show_games(self, games: list[Finished], nothing: str) -> None:
         self.nothing.setText(nothing)

@@ -65,7 +65,7 @@ def test_problems_and_last_games(window, folder):  # noqa: F811
     assert [game.words[0] for game in window.problems()] == [
         "Damaged", "Not in Redump", "Not in Redump"]
     buttons = [row[2].text() for row in window.attention.rows]
-    assert buttons == ["Repair Dump…", "Game Details…", "Game Details…"]
+    assert buttons == ["Repair Dump…", "Game Details", "Game Details"]
     assert not window.attention.more.isVisible()
     assert [game.dump.title for game in window.last_games()] == [LONG, "Other", "Good", "Bad"]
     assert window.recent[3].isVisible() and not window.recent[4].isVisible()
@@ -338,7 +338,7 @@ def test_the_library_asks_for_internet_access(no_covers, folder, monkeypatch):  
     shown.hover(0)
     assert "Internet access is off" in shown.item(0).toolTip()
     shown.hover(-1)
-    assert "Double-click" in shown.item(0).toolTip()
+    assert "Europe" in shown.item(0).toolTip()
     answer = box.No
     dialog.covers_button.click()
     assert set(shown.states.values()) == {"off"} and not shown.downloading
