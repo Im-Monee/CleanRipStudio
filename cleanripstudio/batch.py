@@ -94,6 +94,13 @@ def _same_game(dump: Dump, game: library.Game) -> bool:
     return bool(both) and all(expected[k] == found[k] for k in both)
 
 
+def merged(dump: Dump, games: list[library.Game]) -> bool:
+    """True if one of these games is the ISO of this dump, also with its name from Redump."""
+    return output_path(dump, dump.folder).exists() or any(
+        _same_game(dump, game) or (game.path.parent, game.header.game_id, game.size)
+        == (dump.folder, dump.header.game_id, dump.size) for game in games)
+
+
 def plan_import(dumps: list[Dump], folder: Path, kind: str, keep_iso: bool) -> list[Job]:
     """Every game goes to one folder. Those that are there already are left out."""
     jobs = []
@@ -169,10 +176,14 @@ def _check(dump: Dump, progress: Progress, cancel: Event, online: bool) -> Resul
     return Result(game.path, game.record.hashes, None, redump, (game.path,), game.stamp)
 
 
-def _known_as_damaged(dump: Dump) -> bool:
-    """Reading such a file as if it were new would hide that it went bad."""
+def _was_read(dump: Dump) -> bool:
+    """Its checksums are known, so it is not read again just to ask Redump.
+
+    One that went bad is read, but not as if it were new: that would hide the damage.
+    """
     try:
-        return dump.check_only and library.open_game(dump.parts[0]).damaged
+        record = dump.check_only and library.open_game(dump.parts[0]).record
+        return bool(record and record.hashes)
     except DumpError:
         return False
 
@@ -188,7 +199,7 @@ def run_all(jobs: list[Job], progress: Progress, cancel: Event, online: bool,
             return
         started(job)
         try:
-            if job.dump.kind != "ISO" or _known_as_damaged(job.dump):
+            if job.dump.kind != "ISO" or _was_read(job.dump):
                 job.outcome = _check(job.dump, progress, cancel, online)
             else:
                 job.outcome = run(job.dump, job.folder, progress, cancel, job.overwrite, online)

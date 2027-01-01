@@ -32,8 +32,8 @@ def test_contrast():
 
 
 def test_every_window_fits_and_follows_every_theme(app, windows):  # noqa: F811
-    main, settings = windows[0], windows[2]
-    settings.settings = main.settings
+    settings = windows[2]
+    settings.settings = windows[0].settings
     for name, dark in LOOKS:
         settings.looks[name].click()
         settings.modes["dark" if dark else "light"].click()
@@ -45,8 +45,6 @@ def test_every_window_fits_and_follows_every_theme(app, windows):  # noqa: F811
             assert clipped(window) == [], (window.windowTitle(), name)
             corner = window.grab().toImage().pixelColor(3, window.height() - 3).name()
             assert corner == c["window"], (window.windowTitle(), name, dark)
-        item = main.table.item(0, 4)
-        assert item.foreground().color().name() in [c[state] for state in STATES]
 
 
 def test_an_unknown_theme_is_the_first_one():

@@ -27,7 +27,6 @@ COVER, DISC = (150, 210), (134, 134)
 class LibraryDialog(JobDialog):
     scanned = Signal(object, list, str)  # folder, games, error text
     checked = Signal(int)
-    listed = Signal(list)  # the games of the folder, for the main window
 
     WIDTH, HEIGHT = 1200, 740  # not from its text: the list scrolls
 
@@ -37,7 +36,7 @@ class LibraryDialog(JobDialog):
                          "All the games in a folder and in those inside it. Check with Redump shows "
                          "whether the games you select are exact copies of the original discs. "
                          "Verify Files reads them again to find files that went bad on the drive "
-                         "since then. The games are also in the list in the main window.", "Check with Redump")
+                         "since then.", "Check with Redump")
         self.folder, self.online, self.view = folder, online, view
         self.games: list[library.Game] = []
         self.export_result: Result | None = None  # set when the user wants to export a game
@@ -256,7 +255,6 @@ class LibraryDialog(JobDialog):
     def on_scanned(self, folder: str, games: list[library.Game], error: str) -> None:
         if folder == self.folder:
             self.show_games(games)
-            self.listed.emit(games)
             if not games:
                 self.summary.setText(error or "There are no games in this folder.")
 

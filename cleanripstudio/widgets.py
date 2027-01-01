@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QLabel, QLayout, QLineEdit,
                                QProgressBar, QScrollArea,
                                QTableWidget, QTableWidgetItem, QHeaderView, QVBoxLayout, QWidget)
@@ -40,6 +40,42 @@ class Text(QLabel):
 
     def text(self) -> str:
         return super().text().replace(GAP, "")
+
+
+def shorten(metrics: QFontMetrics, area: QRect, text: str) -> str:
+    """Leave out the end of a text that needs more lines than there is room for."""
+    wrap = Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
+    while len(text) > 1 and metrics.boundingRect(area, int(wrap), text).height() > area.height():
+        text = text.rstrip("…")[:-1].rstrip() + "…"
+    return text
+
+
+class PathTitle(QLabel):
+    """A path on one line. If it is too long, the middle is left out and a tooltip has all of it."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("title")
+        self.setMinimumWidth(60)
+        self.path = ""
+
+    def show_path(self, path: str) -> None:
+        self.path = path
+        self.setToolTip(path)
+        self.fit()
+
+    def fit(self) -> None:
+        self.setText(self.fontMetrics().elidedText(
+            self.path, Qt.TextElideMode.ElideMiddle, self.width()))
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setWidth(60)
+        return size
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit()
 
 
 class PathField(QLineEdit):
@@ -83,7 +119,8 @@ class ProgressBar(QProgressBar):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         area, shape = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), QPainterPath()
-        shape.addRoundedRect(area, 6, 6)
+        radius = min(6, area.height() / 2)
+        shape.addRoundedRect(area, radius, radius)
         p.fillPath(shape, themes.color("base"))
         length = max(0, self.value() - self.minimum()) / max(1, self.maximum() - self.minimum())
         full = QRectF(0, 0, self.width() * length, self.height())

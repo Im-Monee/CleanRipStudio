@@ -50,10 +50,11 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 
 | | |
 |---|---|
+| **Main window** | the folder with your games, the game that is running, the ones with a problem, six activities, and the last five games |
 | **Import an SD card** | one click for the whole card: it finds the dumps, then merges, verifies, and exports them |
 | **Find the damage** | shows which places of a bad Wii dump are damaged and in which `.part` file |
 | **Repair a dump** | makes one good ISO from two or more dumps of the same disc that are damaged in different places |
-| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. The same games are in the main window, too. |
+| **Library** | all your games with cover, format, size, and Redump result: ISO, WBFS, RVZ, WIA, and CISO. With search and filters, as a list or as a wall of covers. |
 | **Game details** | year, developer, genre, players, and story of each game, from GameTDB |
 | **All covers and discs** | downloads every cover and disc that GameTDB has for Wii or GameCube, if you want them all |
 | **Find duplicates** | shows the games you have more than once and how much space you can free. One good copy always stays. |
@@ -105,7 +106,7 @@ How each of these works is in [docs/DETAILS.md](docs/DETAILS.md).
 4. Connect the SD card and choose *Import SD Card*. Pick a folder for your games and a format,
    then choose *Import*.
 
-To choose the games yourself, use *File > Open CleanRip Folder*, then *Merge and Verify*. The ISO then goes in the
+To choose the games yourself, use *Merge a Dump*, then *Merge and Verify*. The ISO then goes in the
 same folder as the parts. SD cards are often FAT32, which cannot hold files over 4 GB: in that
 case, the program asks for another folder.
 

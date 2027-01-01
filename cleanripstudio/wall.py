@@ -16,6 +16,7 @@ from .art import arrow_place, case_image, downloads, draw_empty
 from .dump import DiscHeader
 from .library import Game
 from .online import COVER_KINDS, find_art
+from .widgets import shorten
 
 COVER = QSize(142, 200)
 CELL = QSize(162, 252)
@@ -72,11 +73,7 @@ class Painter(QStyledItemDelegate):
         p.setPen(text)
         lines = QRectF(area.left() + 5, place.bottom() + 2, area.width() - 10,
                        area.bottom() - place.bottom() - 4)
-        title, metrics = game.title, option.fontMetrics
-        wrap = Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
-        while len(title) > 1 and metrics.boundingRect(
-                lines.toRect(), int(wrap), title).height() > lines.height():
-            title = title.rstrip("…")[:-1].rstrip() + "…"
+        title = shorten(option.fontMetrics, lines.toRect(), game.title)
         how = QTextOption(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         how.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         p.drawText(lines, title, how)

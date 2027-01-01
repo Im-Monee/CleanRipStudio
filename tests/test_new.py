@@ -256,9 +256,9 @@ def window(tmp_path, monkeypatch):
     config.save({**config.DEFAULTS, "online": False})
     app = gui.QApplication.instance() or gui.QApplication([])
     window = gui.Window(app)
-    window.gui, window.shown = gui, []
+    window.gui, window.shown_dialogs = gui, []
     monkeypatch.setattr(gui.SummaryDialog, "exec",
-                        lambda dialog: window.shown.append(dialog.windowTitle()))
+                        lambda dialog: window.shown_dialogs.append(dialog.windowTitle()))
     window.show()
     yield window
     window.close()
@@ -273,30 +273,60 @@ def wait(window):
         time.sleep(0.005)
 
 
-def test_window_queue(tmp_path, window):
+def choose(monkeypatch, window, folder):
+    """Every window to choose files or a folder gives this answer."""
+    files = window.gui.QFileDialog
+    monkeypatch.setattr(files, "getExistingDirectory", lambda *a: str(folder))
+    monkeypatch.setattr(files, "getOpenFileName", lambda *a: (str(folder), ""))
+    monkeypatch.setattr(files, "getOpenFileNames", lambda *a: ([str(folder)], ""))
+
+
+def until(window, ready):
+    import time
+    end = time.time() + 20
+    while not ready():
+        assert time.time() < end
+        window.app.processEvents()
+        time.sleep(0.005)
+
+
+def test_window_queue(tmp_path, window, monkeypatch):
     queue(tmp_path, "Alpha", "Beta", "Gamma")
     (tmp_path / "sd/1/Beta.part0.iso").unlink()  # cannot be merged, so it has no box
-    window.set_dumps(dump.scan(tmp_path / "sd"))
-    assert window.merge_button.text() == "Merge and Verify"
-    window.select_all.click()
-    assert [d.title for d in window.checked()] == ["Alpha", "Gamma"]
-    assert window.merge_button.text() == "Merge and Verify 2 Games"
-    window.toggle_merge()
+    dialogs = []
+
+    def run(dialog):
+        dialogs.append(dialog)
+        dialog.show()
+        assert [d.title for d in dialog.chosen()] == ["Alpha", "Gamma"]
+        assert dialog.start_button.text() == "Merge and Verify 2 Games"
+        assert dialog.table.item(1, 4).text() == "Error"
+        dialog.select_all.click()
+        assert dialog.chosen() == [] and not dialog.start_button.isEnabled()
+        dialog.select_all.click()
+        dialog.start_button.click()
+        return dialog.result()
+    monkeypatch.setattr(window.gui.PickDialog, "exec", run)
+    choose(monkeypatch, window, tmp_path / "sd")
+    window.activities[1].click()
+    until(window, lambda: window.cancel)
+    assert window.game.heading.text() == "In Progress" and window.game.cancel_button.isVisible()
+    assert not window.activities[1].isEnabled() and window.activities[3].isEnabled()
     wait(window)
-    assert [window.table.item(n, 4).text() for n in range(3)] == ["Verified", "Error", "Verified"]
-    assert window.shown == ["Summary"] and window.checked() == []
-    assert window.export_button.isVisible()
+    assert [(game.dump.title, game.words[0]) for game in window.last_games()] == [
+        ("Gamma", "Verified"), ("Alpha", "Verified")]
+    assert window.shown_dialogs == ["Summary"] and len(dialogs) == 1
+    assert window.game.heading.text() == "Result" and window.export_button.isVisible()
 
 
-def test_window_checks_isos(tmp_path, window, sizes):
+def test_window_checks_isos(tmp_path, window, sizes, monkeypatch):
     data = disc_image(tmp_path / "a.iso")
     dat(tmp_path / "wii.dat", data)
-    window.set_dumps([dump.from_iso(tmp_path / "a.iso")])
-    assert window.merge_button.text() == "Check with Redump"
-    window.toggle_merge()
+    choose(monkeypatch, window, tmp_path / "a.iso")
+    window.activities[2].click()  # starts at once: the files were just chosen
     wait(window)
-    assert window.table.item(0, 4).text() == "Redump match" and window.shown == []
-    assert window.steps.labels[1].text() == "Checksums calculated"
+    assert window.last_games()[0].words == ("In Redump", "ok") and window.shown_dialogs == []
+    assert window.game.steps.labels[1].text() == "Checksums calculated"
 
 
 def test_window_shows_a_new_version(window):

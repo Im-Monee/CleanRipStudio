@@ -258,35 +258,6 @@ def test_covers_arrive_one_by_one(tmp_path, window, sizes, gametdb, monkeypatch)
     dialog.close()
 
 
-def test_library_games_are_in_the_main_window(tmp_path, window, sizes, monkeypatch):
-    disc_image(tmp_path / "games/Known.iso")
-    compressed(tmp_path / "games", sizes)
-    make(tmp_path / "sd")
-    window.set_dumps(dump.scan(tmp_path / "sd"))
-    games = library.scan(tmp_path / "games")
-    for game, status in zip(games, ("no_match", "match", "damaged")):
-        remember(game, "a", status)
-    games = library.scan(tmp_path / "games")
-    window.show_library(games)
-    table = window.table
-    assert window.current().title == dump.scan(tmp_path / "sd")[0].title
-    names = [table.item(row, 0).text() for row in range(table.rowCount())]
-    assert names[1:] == [game.title for game in games]
-    results = [table.item(row, 4).text() for row in range(1, 4)]
-    assert results == ["Not in Redump", "Redump match", "Error"]
-    for row, dumped in enumerate(window.dumps):
-        table.selectRow(row)
-        assert window.restore_button.isVisible() == (dumped.kind != "ISO")
-        assert not window.export_button.isVisible() or dumped.kind == "ISO"
-        assert not window.repair_button.isVisible() or dumped.kind == "ISO"
-        window.app.processEvents()
-        assert clipped(window) == []
-    window.show_library(games)  # again: nothing is there twice
-    assert table.rowCount() == 4
-    window.show_library([])
-    assert table.rowCount() == 1
-
-
 def test_main_window_checks_a_compressed_game(tmp_path, window, sizes, monkeypatch):
     from cleanripstudio import export
     compressed(tmp_path, sizes)
@@ -295,11 +266,11 @@ def test_main_window_checks_a_compressed_game(tmp_path, window, sizes, monkeypat
     monkeypatch.setattr(export, "hash_image", lambda *a: {"crc32": "0", "sha1": "0"})
     monkeypatch.setattr(library, "check_redump",
                         lambda *a: online.RedumpResult("match", "Other", "list"))
-    window.show_library([game])
+    window.show_new(game.as_dump())
     assert window.merge_button.text() == "Check with Redump"
-    window.toggle_merge()
+    window.merge_button.click()
     wait(window)
-    assert window.table.item(0, 4).text() == "Redump match"
+    assert window.last_games()[0].words == ("In Redump", "ok")
     assert library.open_game(game.path).status[0] == "Redump match"
 
 
@@ -389,39 +360,3 @@ def test_window_duplicates(tmp_path, window, sizes, monkeypatch):
     dialog.move_files([dialog.files[0][1]])
     assert "no duplicates" in dialog.title.text() and not dialog.tree.isVisible()
     dialog.close()
-
-
-# The list of the main window
-
-
-def test_search_first_page_and_small_covers(tmp_path, window, sizes, monkeypatch):
-    from cleanripstudio import online
-    assert not window.bar.isVisible() and window.import_button.isVisible()
-    monkeypatch.setattr(online, "_get", lambda *_: paper("lime", "white", "blue"))
-    make(tmp_path / "d", "First Game")
-    disc_image(tmp_path / "Other.iso", code=1)
-    dumps = dump.scan(tmp_path / "d") + [dump.from_iso(tmp_path / "Other.iso")]
-    window.set_dumps(dumps)
-    settle(window, lambda: window.covers.turn)
-    assert window.bar.isVisible() and not window.import_button.isVisible()
-    assert not window.progress.isVisible() and window.count.text().startswith("2 games")
-    assert not window.covers.icons  # nothing is downloaded by itself
-    window.art.cover.clicked.emit()
-    settle(window, lambda: window.covers.icons)
-
-    other = window.dumps[1]
-    window.search.setText("other")
-    assert window.visible_rows() == [1] and window.current() is other
-    assert window.count.text().startswith("1 of 2 games")
-    window.select_all.click()
-    assert window.checked() == [other] and "1 game selected" in window.idle.text()
-    window.search.setText("nothing like this")
-    assert window.current() is None and window.title.text() == "No Games Found"
-    assert window.checked() == [other] and not window.actions.isVisible()
-    window.app.processEvents()
-    assert clipped(window) == []
-    window.search.clear()
-    assert window.visible_rows() == [0, 1] and window.current() is window.dumps[0]
-    window.search.setText("other")
-    window.set_dumps(dumps)  # new games are never hidden by an old search
-    assert not window.search.text() and window.visible_rows() == [0, 1]

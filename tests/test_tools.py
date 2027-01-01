@@ -238,6 +238,7 @@ def test_window_imports(tmp_path, window, tool, monkeypatch):
     settle(window, lambda: not window.looking)
     window.on_cards([tmp_path / "sd"])
     assert window.import_button.objectName() == "found"
+    assert window.import_button.note.text() == f"Found: {tmp_path / 'sd'}"
 
     def run(dialog):
         assert dialog.source.text() == str(tmp_path / "sd")
@@ -250,7 +251,7 @@ def test_window_imports(tmp_path, window, tool, monkeypatch):
     window.open_import()
     wait(window)
     assert sorted(files(tmp_path / "out")) == ["Alpha.rvz", "Beta.rvz"]
-    assert window.shown == ["Summary"] and "RVZ saved" in window.notes.text()
+    assert window.shown_dialogs == ["Summary"] and "RVZ saved" in window.game.notes.text()
     assert not window.export_button.isVisible()  # the ISO is gone
     assert config.load()["import_format"] == "rvz"
     window.open_import()  # everything is there, so nothing starts
@@ -297,12 +298,12 @@ def test_window_offers_the_diagnosis(tmp_path, window, decrypt):
     from cleanripstudio.diagnose_dialog import DiagnoseDialog
     image = decrypted()
     image[DATA + 0x1234] ^= 1
-    window.set_dumps([wii_dump(tmp_path / "d", image)])
+    window.show_new(wii_dump(tmp_path / "d", image))
     assert not window.damage_button.isVisible()
-    window.toggle_merge()
+    window.merge_button.click()
     wait(window)
     assert window.damage_button.isVisible()
-    dialog = DiagnoseDialog(window, window.current(), False)
+    dialog = DiagnoseDialog(window, window.shown, False)
     dialog.app = window.app
     dialog.toggle()
     wait(dialog)

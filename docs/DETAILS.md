@@ -1,5 +1,18 @@
 # Details
 
+## The main window
+
+It shows the folder with your games, what is running, the games with a problem, six activities, and the
+last five games. The full list is only in the library.
+
+* **Ready to Start** has one button for all that is new in the folder: dumps to merge and games to
+  check. While a game runs, its steps and progress are here.
+* **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
+  the next step.
+* **Recently Finished** has the last games that were merged or checked. Click a game to see its result
+  and what you can do with it.
+* **Merge a Dump** finds the dumps in a folder. If there is more than one, you choose the ones to merge.
+
 ## Import an SD card
 
 *File > Import SD Card*. The button turns blue when a connected card has finished dumps. You choose the folder for your
@@ -45,8 +58,8 @@ can be CleanRip folders or ISOs.
 
 ## Library
 
-*Tools > Library*. Lists the games in a folder and those inside it, and adds them to the list in the
-main window. *Check with Redump* works on the games you check. The results stay until the program
+*Tools > Library*. Lists the games in a folder and those inside it. The main window shows the
+same folder. *Check with Redump* works on the games you check. The results stay until the program
 closes, even if you rename or move a file. To keep them longer, turn on *Keep the Redump results* in
 *File > Settings*, which also shows how much space they use.
 
@@ -81,9 +94,6 @@ that console from the packs that GameTDB offers. The window shows the size befor
   the whole one.
 * GameTDB sends only so many files to one computer. If it stops, the program says so, and you can go
   on later.
-
-In the main window, a game from the library can be checked with Redump. An ISO can also be exported,
-and the other formats can be restored to an ISO.
 
 ## Game details
 
@@ -140,7 +150,7 @@ If you close the program while something is working, it asks first. Unfinished f
 
 ## Several games
 
-With more than one game in the list, each has a check box. *Select All* takes the whole SD card.
+*Merge a Dump* lists the games of a folder, each with a check box. *Select All* takes all of them.
 
 * Every question comes before the first game starts: another folder or files to replace.
 * A game with an error does not stop the next ones. Cancel stops them all.
@@ -154,7 +164,7 @@ that was modified, trimmed, or converted to another region is not in Redump.
 
 ## Export
 
-*Tools > Export*, after a game was merged or checked.
+*Tools > Export*. An ISO that has not been checked yet is checked first.
 
 * **WBFS** is for USB loaders on the Wii. It is not available for GameCube games.
 * **RVZ** is for the Dolphin emulator.

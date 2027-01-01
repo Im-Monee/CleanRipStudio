@@ -26,7 +26,8 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `config.py` | settings and folders |
 | `cli.py` | the numbered menu and the commands |
 | `gui.py`, `steps.py`, `art.py` | the main window, the three steps with their marks, the pictures |
-| `home.py` | parts of the main window: icons, colored results, small covers, and the first buttons |
+| `home.py` | parts of the main window: icons, colored results, small covers, the cards, and the activities |
+| `pick_dialog.py` | chooses which dumps of a folder to merge |
 | `wall.py` | the wall of covers in the library |
 | `themes.py` | the colors of all the windows, and how easy they are to read |
 | `settings_dialog.py` | the settings |

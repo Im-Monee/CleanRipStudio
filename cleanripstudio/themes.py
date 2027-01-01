@@ -174,6 +174,9 @@ def _style(c: dict[str, str]) -> str:
             padding: 7px 12px; }}
         QPushButton#tool:hover:enabled {{ background: {c['button']}; border-color: {c['border']}; }}
         QPushButton#tool:focus {{ border-color: {c['accent']}; }}
+        QPushButton#link {{ background: transparent; border: 1px solid transparent; padding: 0 4px;
+            color: {c['accent']}; }}
+        QPushButton#link:hover, QPushButton#link:focus {{ border-color: {c['accent']}; }}
         QPushButton#page {{ background: transparent; border-color: transparent; text-align: left;
             padding: 9px 12px; }}
         QPushButton#page:hover {{ background: {c['base']}; }}
@@ -185,6 +188,7 @@ def _style(c: dict[str, str]) -> str:
             border-bottom: 1px solid {c['border']}; padding: 7px 8px; }}
         QProgressBar {{ background: {c['base']}; border: 1px solid {c['border']};
             border-radius: 6px; text-align: center; min-height: 20px; }}
+        QProgressBar#slim {{ min-height: 0; }}
         QListWidget, QTreeWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
         QTreeWidget {{ outline: 0; }}
         QTreeWidget::item {{ padding: 5px 4px; }}
@@ -196,6 +200,7 @@ def _style(c: dict[str, str]) -> str:
         QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
         QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         QLabel#title {{ font-size: 17px; font-weight: 600; }}
+        QLabel#heading {{ font-size: 15px; font-weight: 600; }}
         QLabel#name {{ font-weight: 600; }}
         QLabel#muted {{ color: {c['muted']}; }}
         QLabel#maker {{ background: {c['fill']}; color: {c['on']}; font-weight: 600;

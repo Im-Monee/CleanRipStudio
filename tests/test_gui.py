@@ -7,6 +7,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QComboBox
 
 from cleanripstudio import batch, config, dump, gui, merge
+from cleanripstudio.art import GameArt
 from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures)
 
 
@@ -16,18 +17,19 @@ def app(monkeypatch):
     return gui.QApplication.instance() or gui.QApplication([])
 
 
-def test_logo_only_until_a_dump_is_shown(app, tmp_path):
+def test_logo_only_until_there_is_a_folder(app, tmp_path):
     gui.use_icon(app)
     window = gui.Window(app)
     window.show()
     app.processEvents()
     assert not app.windowIcon().pixmap(32, 32).isNull()
-    assert window.logo.isVisible() and not window.art.isVisible()
-    assert window.logo.accessibleName() == "CleanRip Studio"
-    assert window.logo.geometry().right() <= window.logo.parent().width()
-    make(tmp_path / "d")
-    window.set_dumps(dump.scan(tmp_path / "d"))
-    assert not window.logo.isVisible() and window.art.isVisible()
+    logo = window.game.logo
+    assert logo.isVisible() and not window.game.art.isVisible()
+    assert logo.accessibleName() == "CleanRip Studio"
+    assert logo.geometry().right() <= logo.parent().width()
+    window.settings["library"] = str(tmp_path)
+    window.load_games()
+    assert not logo.isVisible()
     window.close()
 
 
@@ -37,8 +39,8 @@ def test_missing_images_do_not_stop_the_program(app, tmp_path, monkeypatch):
     window = gui.Window(app)
     window.show()
     app.processEvents()
-    assert not window.logo.isVisible()
-    assert window.start_title.isVisible() and window.import_button.isVisible()
+    assert not window.game.logo.isVisible()
+    assert window.game.ready_title.isVisible() and window.import_button.isVisible()
     window.close()
 
 
@@ -83,19 +85,21 @@ def windows(app, tmp_path, sizes, monkeypatch):
     disc_image(folder / f"{LONG}.iso")
     main = gui.Window(app)
     main.setMinimumSize(1180, 780)  # the screen of the tests has only 800 x 600
-    main.set_dumps(dump.scan(folder / "d") * 2)
+    [dumped] = dump.scan(folder / "d")
+    main.show_new(dumped)
     checked = merge.run(dump.from_iso(folder / f"{LONG}.iso"), folder, online=False)
     settings = {**config.DEFAULTS, "library": str(folder), "import_format": "wbfs"}
     jobs = [batch.Job(d, folder, outcome=dump.DumpError(f"Cannot write to {folder}: no."))
-            for d in main.dumps]
+            for d in (dumped, dumped)]
     found = [main, gui.SummaryDialog(main, jobs), gui.SettingsDialog(main, settings),
              gui.ImportDialog(main, settings, str(folder)),
              gui.ExportDialog(main, checked, False),
              gui.RegionDialog(main, "", False, checked),
              gui.LibraryDialog(main, str(folder), False),
-             gui.RepairDialog(main, main.dumps, str(folder), False),
+             gui.RepairDialog(main, [dumped], str(folder), False),
              gui.RestoreDialog(main, str(folder), False),
-             gui.AboutDialog(main), gui.DiagnoseDialog(main, main.dumps[0], False)]
+             gui.AboutDialog(main), gui.PickDialog(main, [dumped] * 3),
+             gui.DiagnoseDialog(main, dumped, False)]
     for window in found[7:9]:
         window.show_text("The Dump Was Not Repaired", f"{LONG} cannot be read in {folder}. " * 3)
     found[-1].show_text("2 Damaged Places, 2 KB in Total", f"{LONG}.part0.iso, at 1,000.0 MB: 32 KB damaged\n" * 11)
@@ -132,6 +136,7 @@ def test_long_paths_are_shortened_but_kept(app):
 
 # Covers
 
+COVER, DISC = (150, 210), (134, 134)
 
 def paper(back, spine, front):
     """A whole cover with one color for each side, as a PNG."""
@@ -171,11 +176,11 @@ def test_the_case_is_drawn_from_the_whole_cover(app, system, spine, plastic):
 
 
 def test_covers_and_missing_pictures(app):
-    view = gui.GameArt(gui.COVER, gui.DISC).cover
+    view = GameArt(COVER, DISC).cover
     view.show_data(paper("lime", "white", "blue"), "wii")
     assert view.state == "ready"
     size = view.pixmap.deviceIndependentSize()
-    assert size.width() <= gui.COVER[0] and size.height() == gui.COVER[1]
+    assert size.width() <= COVER[0] and size.height() == COVER[1]
     view.show_data(b"", "wii")
     assert view.state == "missing"
 
@@ -191,7 +196,7 @@ def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
         asked.append(url)
         return paper("lime", "white", "blue")
     monkeypatch.setattr(online, "_get", get)
-    art = gui.GameArt(gui.COVER, gui.DISC)
+    art = GameArt(COVER, DISC)
     art.show_game(header, True)
     settle(app)
     assert (art.cover.state, art.disc.state, asked) == ("offer", "offer", [])
@@ -201,7 +206,7 @@ def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
         assert time.time() < end
         app.processEvents()
     assert art.disc.state == "offer" and len(asked) == 1 and "coverfullHQ" in asked[0]
-    other = gui.GameArt(gui.COVER, gui.DISC)
+    other = GameArt(COVER, DISC)
     other.show_game(header, False)  # offline: what was saved, and nothing to click
     assert (other.cover.state, other.disc.state) == ("ready", "missing")
     settings = gui.SettingsDialog(gui.Window(app), dict(config.DEFAULTS))
@@ -215,7 +220,7 @@ def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
 
 def test_columns_fill_the_list_and_keep_a_smallest_width(app, windows):
     from PySide6.QtCore import Qt
-    main = windows[0]
+    main = windows[-2]
     columns, header = main.columns, main.table.horizontalHeader()
 
     def check():
@@ -233,13 +238,23 @@ def test_columns_fill_the_list_and_keep_a_smallest_width(app, windows):
             header.resizeSection(column, width)
             check()
     before = columns.widths()
-    small = main.size()
+    main.setMinimumSize(0, 0)
+    main.setMaximumSize(5000, 5000)
     main.resize(1700, 1000)
     settle(app)
     check()
     assert columns.widths()[1:] == before[1:] and columns.widths()[0] > before[0]
+    main.resize(600, 400)
+    settle(app)
+    check()
+
+
+def test_the_main_window_can_grow(app, windows):
+    main = windows[0]
+    small = main.size()
+    main.resize(1700, 1000)
+    settle(app)
     assert clipped(main) == []
     main.resize(100, 100)
     settle(app)
-    check()
-    assert main.size() == small
+    assert main.size() == small and clipped(main) == []

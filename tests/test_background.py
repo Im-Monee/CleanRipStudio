@@ -33,24 +33,26 @@ def two_games(tmp_path, window, sizes, monkeypatch):  # noqa: F811
     disc_image(tmp_path / "Known.iso")
     disc_image(tmp_path / "Cube.iso", "gc")
     window.settings["online"] = True
-    window.set_dumps([dump.from_iso(tmp_path / name) for name in ("Known.iso", "Cube.iso")])
-    yield gate
+    first, second = (dump.from_iso(tmp_path / name) for name in ("Known.iso", "Cube.iso"))
+    window.show_new(first)
+    yield gate, lambda: window.show_game(first), lambda: window.show_game(second)
     gate.release(50)
 
 
 def test_a_download_goes_on_when_another_game_is_shown(window, two_games):  # noqa: F811
-    art = window.art
+    gate, first, second = two_games
+    art = window.game.art
     art.cover.clicked.emit()
     art.disc.clicked.emit()
-    window.table.selectRow(1)
+    second()
     assert (art.cover.state, art.disc.state) == ("offer", "offer")
-    window.table.selectRow(0)
+    first()
     assert (art.cover.state, art.disc.state) == ("loading", "loading")
-    window.table.selectRow(1)
-    two_games.release(2)
+    second()
+    gate.release(2)
     settle(window, lambda: not window.gui.downloads.active)
     assert (art.cover.state, art.disc.state) == ("offer", "offer")
-    window.table.selectRow(0)
+    first()
     assert (art.cover.state, art.disc.state) == ("ready", "ready")
 
 
@@ -96,6 +98,7 @@ def busy_library(tmp_path, window, sizes, monkeypatch):  # noqa: F811
     from cleanripstudio.job_dialog import JobDialog
     monkeypatch.setattr(JobDialog, "exec", lambda dialog: dialog.show())
     window.gui.use_inter(window.app)
+    window.use_theme()
     window.setMinimumSize(1180, 780)  # the screen of the tests is smaller
     slow = Slow()
     monkeypatch.setattr(library, "check", slow)
@@ -103,7 +106,7 @@ def busy_library(tmp_path, window, sizes, monkeypatch):  # noqa: F811
     window.settings["library"] = str(tmp_path)
     window.open_library()
     [dialog] = window.findChildren(window.gui.LibraryDialog)
-    settle(window, lambda: dialog.games and window.dumps)
+    settle(window, lambda: dialog.games)
     dialog.set_checked(0, True)
     dialog.toggle()
     settle(window, lambda: "50%" in dialog.progress.format())
@@ -127,7 +130,8 @@ def test_a_check_goes_on_in_the_background(window, busy_library):  # noqa: F811
     slow.go.set()
     settle(window, lambda: dialog.cancel is None)
     assert "Done" in window.background.buttons[0].accessibleName()
-    assert window.table.item(0, 4).text() == "Redump match"
+    assert [(game.dump.title, *game.words) for game in window.last_games()] == [
+        ("Known", "In Redump", "ok")]
     window.background.buttons[0].click()
     dialog.close()
     assert not window.background.buttons
@@ -254,9 +258,9 @@ def test_the_whole_cover_can_replace_a_front(tmp_path, window, sizes, monkeypatc
     monkeypatch.setattr(online, "_get", lambda *_: whole)
     disc_image(tmp_path / "Known.iso")
     window.settings["online"] = True
-    window.set_dumps([dump.from_iso(tmp_path / "Known.iso")])
-    assert window.art.cover.state == "ready" and window.art.cover.better
-    window.art.cover.clicked.emit()
-    assert window.art.cover.state == "loading"
-    settle(window, lambda: window.art.cover.state == "ready")
-    assert not window.art.cover.better and window.art.kinds["cover"] == "coverfullHQ"
+    window.show_new(dump.from_iso(tmp_path / "Known.iso"))
+    assert window.game.art.cover.state == "ready" and window.game.art.cover.better
+    window.game.art.cover.clicked.emit()
+    assert window.game.art.cover.state == "loading"
+    settle(window, lambda: window.game.art.cover.state == "ready")
+    assert not window.game.art.cover.better and window.game.art.kinds["cover"] == "coverfullHQ"
