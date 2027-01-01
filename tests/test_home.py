@@ -34,7 +34,9 @@ def folder(tmp_path, window, sizes):  # noqa: F811
 def texts(window):  # noqa: F811
     settle(window.app)
     assert clipped(window) == []
-    return window.game.heading.text(), window.game.ready_title.text()
+    card = window.game
+    return card.heading.text(), (card.title if card.pages.currentIndex() else
+                                 card.ready_title).text()
 
 
 def test_nothing_is_there_at_the_start(tmp_path, window, monkeypatch):  # noqa: F811
@@ -54,7 +56,9 @@ def test_nothing_is_there_at_the_start(tmp_path, window, monkeypatch):  # noqa: 
 
 
 def test_problems_and_last_games(window, folder):  # noqa: F811
-    assert texts(window) == ("Ready to Start", "1 Game: 1 to check")
+    # The only game that is ready has the whole card.
+    assert texts(window) == ("Ready to Start", "New") and window.shown is None
+    assert window.merge_button.isVisible() and not window.game.close_button.isVisible()
     assert window.folder_text.text().startswith("5 games") and "1 damaged" in (
         window.folder_text.text())
     assert [game.words[0] for game in window.problems()] == [
@@ -80,6 +84,8 @@ def test_more_problems_than_room(window, folder):  # noqa: F811
     window.load_games()
     until(window, lambda: not window.listing)
     assert texts(window)[1] == "Everything Is Checked"
+    assert len(window.game.ready_covers.games) == 5 and window.game.ready_covers.isVisible()
+    assert not window.game.ready_covers.grab().isNull()
     assert window.attention.more.isVisible()
     assert window.attention.more.text() == "2 More in the Library"
 
@@ -91,7 +97,12 @@ def test_the_start_button_merges_and_checks_what_is_new(tmp_path, window, folder
     monkeypatch.setattr(merge, "check_redump", lambda *a: online.RedumpResult("match", "X", "list"))
     window.load_games()
     until(window, lambda: not window.listing)
-    assert texts(window)[1] == "2 Games: 1 to merge and 1 to check"
+    assert texts(window)[1] == "1 Game to Merge and 1 Game to Check"
+    rows = [button for button in window.game.ready_games if button.isVisible()]
+    assert [row.game.words[0] for row in rows] == ["2 parts to merge", "Not checked yet"]
+    rows[1].click()  # one of them, and back
+    assert window.shown.title == "New" and window.merge_button.text() == "Check with Redump"
+    window.game.close_button.click()
     assert window.game.start_button.text() == "Merge and Check All"
     window.game.start_button.click()
     assert window.game.heading.text() == "In Progress"
@@ -102,6 +113,30 @@ def test_the_start_button_merges_and_checks_what_is_new(tmp_path, window, folder
     assert {game.dump.title for game in window.last_games()[:2]} == {"New", "Dump"}
     window.game.close_button.click()
     assert texts(window)[1] == "Everything Is Checked"
+
+
+def test_more_games_to_check_than_room(tmp_path, window, sizes):  # noqa: F811
+    window.gui.use_inter(window.app)
+    window.use_theme()
+    window.setMinimumSize(1180, 780)
+    for n in range(6):
+        disc_image(tmp_path / f"{n}.iso", code=n)
+    window.settings["library"] = str(tmp_path)
+    window.load_games()
+    until(window, lambda: not window.listing)
+    assert texts(window)[1] == "6 Games to Check"
+    assert window.game.ready_note.text().endswith("2 more are not shown here.")
+    # After a check without internet, the only game left does not hide its result or the button.
+    for n in range(5):
+        (tmp_path / f"{n}.iso").unlink()
+    window.load_games()
+    until(window, lambda: not window.listing)
+    window.merge_button.click()
+    wait(window)
+    until(window, lambda: not window.listing)
+    window.game.close_button.click()
+    assert texts(window)[1] == "1 Game to Check" and window.game.start_button.isVisible()
+    assert window.game.ready_note.text() == ""
 
 
 def test_known_checksums_are_not_calculated_again(tmp_path, window, sizes, monkeypatch):  # noqa: F811

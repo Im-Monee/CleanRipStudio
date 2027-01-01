@@ -212,7 +212,8 @@ class Window(QMainWindow):
         self.new_dumps: list[Dump] = []  # in the same folder, not merged yet
         self.listing = False  # the folder is being read
         self.turn = 0  # only the last reading counts
-        self.shown: Dump | None = None  # the game in the card
+        self.shown: Dump | None = None  # the game that was chosen or runs
+        self.on_card: Dump | None = None  # also the only game that is ready
         self.finished: dict[tuple, Finished] = {}  # since the program started, the newest last
         self.results: dict[tuple, Result | Exception] = {}
         self.stages: dict[tuple, str] = {}  # the last stage each merge reached
@@ -361,6 +362,7 @@ class Window(QMainWindow):
         self.covers_timer.timeout.connect(self.load_covers)
         downloads.finished.connect(self.covers_timer.start)
         self.game = GameCard(self.covers, str(IMAGES / "logo.png"))
+        self.game.chosen.connect(lambda game: self.show_new(game.dump))
         self.game.start_button.clicked.connect(lambda: self.start_ready())
         self.game.cancel_button.clicked.connect(lambda: self.stop())
         self.game.close_button.clicked.connect(lambda: self.show_game(None))
@@ -664,12 +666,17 @@ class Window(QMainWindow):
     def headers(self) -> list[DiscHeader]:
         """The games whose small covers are on the page."""
         games = self.problems()[:AttentionCard.ROWS] + self.last_games()
-        return [game.dump.header for game in games] + self.game.ready_covers.games
+        merge, check = self.ready()
+        return [game.dump.header for game in games] + [
+            dump.header for dump in (merge + check)[:GameCard.READY]]
 
     def refresh_pictures(self) -> None:
         """Pictures may be new or deleted."""
         self.game.art.refresh()
         self.covers.forget_deleted(self.headers())
+        row = self.game.ready_covers
+        row.covers.forget_deleted(row.games)
+        row.show_games(row.games)
         self.centralWidget().update()
         self.load_covers()
 
@@ -729,8 +736,15 @@ class Window(QMainWindow):
     def show_home(self) -> None:
         busy = self.cancel is not None
         self.show_folder()
-        self.game.pages.setCurrentIndex(0 if self.shown is None else 1)
-        if self.shown is None:
+        ready = sum(self.ready(), [])
+        # The only game that is ready gets the whole card, if it was not tried already.
+        alone = (self.shown is None and not self.scanning and len(ready) == 1
+                 and self.key(ready[0]) not in self.results)
+        self.game.pages.setCurrentIndex(0 if self.shown is None and not alone else 1)
+        if alone:
+            self.show_dump(ready[0])
+            self.game.close_button.hide()
+        elif self.shown is None:
             self.show_ready()
         else:
             self.show_dump(self.shown)
@@ -764,15 +778,17 @@ class Window(QMainWindow):
 
     def show_ready(self) -> None:
         """Nothing runs and no game is shown: what can be started in the folder."""
+        self.on_card = None
         card, folder = self.game, self.settings["library"]
         merge, check = self.ready()
         dumps = merge + check
         card.heading.setText("Ready to Start" if folder else "Welcome")
         card.logo.setVisible(not folder and not card.logo.picture.isNull())
-        card.ready_covers.games = [dump.header for dump in dumps] if folder else []
-        card.ready_covers.setVisible(bool(dumps))
-        card.ready_covers.update()
-        names = [f"{len(merge)} to merge"] * bool(merge) + [f"{len(check)} to check"] * bool(check)
+        listed = [] if self.scanning or not folder else dumps
+        card.show_ready([Finished(dump, None) for dump in listed])
+        newest = sorted(self.games, key=lambda game: -game.stamp[1])
+        card.ready_covers.show_games([] if listed or self.scanning else
+                                     [game.header for game in newest])
         if self.scanning:
             title, note = "Looking for Dumps…", ""
         elif not folder:
@@ -780,12 +796,15 @@ class Window(QMainWindow):
             note = ("This page then shows what is ready to merge or check. You can also start "
                     "with one of the activities below.")
         elif dumps:
-            title = f"{plural(len(dumps), 'Game')}: {' and '.join(names)}"
-            note = ", ".join(dump.title for dump in dumps[:3])
-            if len(dumps) > 3:
-                note += f", and {len(dumps) - 3} more"
+            title = " and ".join([f"{plural(len(merge), 'Game')} to Merge"] * bool(merge)
+                                 + [f"{plural(len(check), 'Game')} to Check"] * bool(check))
+            more = len(dumps) - card.READY
+            note = "Start them all or click on one to see it." if len(dumps) > 1 else ""
+            if more > 0:
+                note += f" {more} more {'is' if more == 1 else 'are'} not shown here."
         elif self.games:
             title = "Everything Is Checked"
+            card.heading.setText("Your Games")
             note = "Every game in the folder has a result. Choose what to do next below."
         elif self.listing:
             title, note = "Looking for Games…", ""
@@ -841,6 +860,7 @@ class Window(QMainWindow):
 
     def show_dump(self, dump: Dump) -> None:
         """The card with one game: it runs, it is ready, or it has a result."""
+        self.on_card = dump
         card, header, info = self.game, dump.header, dump.info
         busy, outcome = self.cancel is not None, self.results.get(self.key(dump))
         card.heading.setText("In Progress" if busy else "Result" if outcome else "Ready to Start")
@@ -947,7 +967,7 @@ class Window(QMainWindow):
     ###########
 
     def merge_shown(self) -> None:
-        self.merge([self.shown])
+        self.merge([self.on_card])
 
     def merge(self, dumps: list[Dump]) -> None:
         """Ask what is needed, then merge or check these games one after another."""
@@ -1245,13 +1265,13 @@ class Window(QMainWindow):
 
     def restore_shown(self) -> None:
         try:
-            self.open_restore(open_game(self.shown.parts[0]))
+            self.open_restore(open_game(self.on_card.parts[0]))
         except DumpError as error:
             QMessageBox.warning(self, "Cannot Restore the ISO", str(error))
 
     def idle_dump(self) -> Dump | None:
         """The ISO or dump in the card, if nothing is being written to it."""
-        dump = self.shown
+        dump = self.on_card
         return dump if dump and not self.cancel and dump.kind == "ISO" else None
 
     def open_repair(self, dump: Dump | None = None) -> None:
@@ -1380,12 +1400,12 @@ class Window(QMainWindow):
         AboutDialog(self).exec()
 
     def open_redump(self) -> None:
-        result = self.results.get(self.key(self.shown))
+        result = self.results.get(self.key(self.on_card))
         if isinstance(result, Result):
             QDesktopServices.openUrl(QUrl(SEARCH_URL.format(sha1=result.hashes["sha1"])))
 
     def open_output(self) -> None:
-        result = self.results.get(self.key(self.shown))
+        result = self.results.get(self.key(self.on_card))
         if isinstance(result, Result):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(result.iso.parent)))
 

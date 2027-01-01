@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen,
                            QPixmap)
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton,
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
                                QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from . import batch, themes
 from .art import GameArt, LogoView
-from .dump import DiscHeader, Dump
+from .dump import DiscHeader, Dump, plural
 from .merge import HashMismatch, Result
 from .online import COVER_KINDS, find_art, saved_kind
 from .steps import Steps
@@ -24,6 +24,7 @@ from .widgets import ProgressBar, Text, shorten, side_panel
 SMALL_COVER = QSize(26, 36)  # in a list
 ROW = 46  # the height of a row with such a cover
 ATTENTION_COVER, RECENT_COVER = QSize(37, 52), QSize(52, 72)
+ROW_COVER = QSize(110, 153)  # when every game is checked
 COVER = (160, 224)  # of the game in the card
 RECENT = 5  # games at the bottom
 
@@ -225,6 +226,9 @@ class Finished:
         """A few words, and a state from steps.STATES."""
         if self.missing:
             return self.missing, "warn"
+        if self.outcome is None:
+            return ("Not checked yet" if self.dump.check_only else
+                    f"{plural(len(self.dump.parts), 'part')} to merge"), "todo"
         if isinstance(self.outcome, HashMismatch):
             return "Damaged", "bad"
         if isinstance(self.outcome, Result) and self.outcome.redump.status == "match":
@@ -303,19 +307,28 @@ class GameButton(QPushButton):
 
 
 class Covers(QWidget):
-    """A row of small covers."""
+    """A row of covers, as many as fit."""
 
-    def __init__(self, covers: SmallCovers):
+    MOST = 20  # for a very wide window
+
+    def __init__(self):
         super().__init__()
-        self.covers, self.games = covers, []
-        self.setFixedHeight(RECENT_COVER.height())
+        self.covers, self.games = SmallCovers(self, ROW_COVER), []
+        self.covers.drawn.connect(lambda: self.update())
+        self.setFixedHeight(ROW_COVER.height())
+
+    def show_games(self, games: list[DiscHeader]) -> None:
+        self.games = games[:self.MOST]
+        self.setVisible(bool(games))
+        self.covers.load(self.games)
+        self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        step = RECENT_COVER.width() + 12
+        step = ROW_COVER.width() + 12
         for n, header in enumerate(self.games[:(self.width() + 12) // step]):
             self.covers.icon(header.game_id).paint(p, QRect(
-                n * step, 0, RECENT_COVER.width(), RECENT_COVER.height()))
+                n * step, 0, ROW_COVER.width(), ROW_COVER.height()))
 
 
 def divider() -> QWidget:
@@ -350,11 +363,24 @@ class Card(QFrame):
 class GameCard(Card):
     """The game that is worked on or was chosen. Without one, what can be started."""
 
+    READY = 4  # games in the list, in two columns
+
+    chosen = Signal(object)  # Finished
+
     def __init__(self, covers: SmallCovers, logo: str):
         super().__init__("")
         # Nothing runs.
         self.logo = LogoView(logo, 250)
-        self.ready_covers = Covers(covers)
+        self.ready_covers = Covers()
+        self.ready_games: list[GameButton] = []
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        for n in range(self.READY):
+            game = GameButton(covers, ATTENTION_COVER, False)
+            game.clicked.connect(lambda _=False, game=game: self.chosen.emit(game.game))
+            grid.addWidget(game, n // 2, n % 2)
+            grid.setColumnStretch(n % 2, 1)
+            self.ready_games.append(game)
         self.ready_title, self.ready_note = Text(style="title"), Text(style="muted")
         self.start_button = QPushButton()
         self.start_button.setObjectName("primary")
@@ -366,8 +392,9 @@ class GameCard(Card):
         column = QVBoxLayout(ready)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(8)
-        for widget in (self.logo, self.ready_covers, self.ready_title, self.ready_note):
+        for widget in (self.logo, self.ready_title, self.ready_note, self.ready_covers):
             column.addWidget(widget)
+        column.addLayout(grid)
         column.addStretch()
         column.addLayout(row)
 
@@ -424,6 +451,10 @@ class GameCard(Card):
         self.pages.addWidget(ready)
         self.pages.addWidget(game)
         self.column.addWidget(self.pages, 1)
+
+    def show_ready(self, games: list[Finished]) -> None:
+        for n, button in enumerate(self.ready_games):
+            button.show_game(games[n] if n < len(games) else None)
 
     def add_action(self, button: QPushButton) -> None:
         self.row.insertWidget(len(self.actions), button)

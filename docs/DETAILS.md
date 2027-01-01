@@ -6,7 +6,8 @@ It shows the folder with your games, what is running, the games with a problem, 
 last five games. The full list is only in the library.
 
 * **Ready to Start** has one button for all that is new in the folder: dumps to merge and games to
-  check. While a game runs, its steps and progress are here.
+  check. Click on one of them to start only that. While a game runs, its steps and progress are here.
+  When every game is checked, you see the covers of the newest ones.
 * **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
   the next step.
 * **Recently Finished** has the last games that were merged or checked. Click a game to see its result
