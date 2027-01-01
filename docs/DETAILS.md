@@ -150,7 +150,7 @@ If you close the program while something is working, it asks first. Unfinished f
 
 ## Several games
 
-*Merge a Dump* lists the games of a folder, each with a check box. *Select All* takes all of them.
+*Merge a Dump* lists the games in a folder, each with a check box. *Select All* takes all of them.
 
 * Every question comes before the first game starts: another folder or files to replace.
 * A game with an error does not stop the next ones. Cancel stops them all.
