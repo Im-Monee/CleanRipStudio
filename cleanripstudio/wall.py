@@ -12,8 +12,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QListView, QListWidget, QListW
                                QStyle, QStyledItemDelegate, QWidget)
 
 from . import themes
-from .art import arrow_place, case_image, downloads, draw_empty
-from .dump import DiscHeader
+from .art import OFF, arrow_place, case_image, downloads, draw_empty
+from .dump import DiscHeader, plural
 from .library import Game
 from .online import COVER_KINDS, find_art
 from .widgets import shorten
@@ -63,7 +63,7 @@ class Painter(QStyledItemDelegate):
                                 size.width(), size.height()), picture, QRectF(picture.rect()))
         elif state := self.wall.states.get(game.header.game_id):
             draw_empty(p, place, palette, state, self.wall.hovered == index.row(),
-                       self.wall.clock.elapsed() / 1000)
+                       self.wall.clock.elapsed() / 1000, title=game.title)
         state = game.status[1]
         if state != "todo":
             p.setOpacity(1)
@@ -98,7 +98,7 @@ class Wall(QListWidget):
         self.online = False
         self.parallel = 1  # downloads at the same time; 0 is all of them
         self.pictures: dict[str, QPixmap] = {}
-        self.states: dict[str, str] = {}  # without a picture: "offer", "loading" or "missing"
+        self.states: dict[str, str] = {}  # without a picture: "offer", "off", "loading", "missing"
         self.turn = 0  # a newer one stops the thread that reads the saved covers
         self.queue: deque[DiscHeader] = deque()
         self.asked: set[str] = set()  # the downloads that this wall started
@@ -124,6 +124,22 @@ class Wall(QListWidget):
         self.drawn.connect(self.on_drawn)
         self.arrived.connect(self.on_arrived)
         downloads.finished.connect(self.on_finished)
+        downloads.allowed.connect(self.on_allowed)
+
+    def on_allowed(self) -> None:
+        self.set_online(True)
+
+    def set_online(self, on: bool) -> None:
+        self.online = on
+        for game_id, state in self.states.items():
+            if state in ("offer", "off"):
+                self.states[game_id] = self.offer
+        self.viewport().update()
+
+    @property
+    def offer(self) -> str:
+        """The state of a cover that can be downloaded."""
+        return "offer" if self.online else "off"
 
     def show_games(self, games: list[Game]) -> None:
         self.blockSignals(True)
@@ -131,10 +147,14 @@ class Wall(QListWidget):
         self.games, self.hovered = games, -1
         for game in games:
             item = QListWidgetItem(game.title)
-            item.setToolTip(f"{game.title}\n{game.kind}  ·  {game.header.region}  ·  "
-                            f"{game.status[0]}\nDouble-click for the details")
+            item.setToolTip(self.tip(game))
             self.addItem(item)
         self.blockSignals(False)
+
+    @staticmethod
+    def tip(game: Game) -> str:
+        return (f"{game.title}\n{game.kind}  ·  {game.header.region}  ·  {game.status[0]}\n"
+                "Double-click for the details")
 
     def set_state(self, game_id: str, state: str) -> None:
         self.states[game_id] = state
@@ -154,7 +174,7 @@ class Wall(QListWidget):
         turn, ratio = self.turn, self.devicePixelRatioF()
         headers = {game.header.game_id: game.header for game in self.games
                    if game.header.game_id not in self.pictures
-                   and self.states.get(game.header.game_id) in (None, "offer")}
+                   and self.states.get(game.header.game_id) in (None, "offer", "off")}
 
         def work() -> None:
             for header in headers.values():
@@ -186,8 +206,7 @@ class Wall(QListWidget):
         if not image.isNull():
             self.show_picture(game_id, image)
         elif self.states.get(game_id) != "loading":
-            self.set_state(game_id, "loading" if (game_id, "cover") in downloads.active
-                           else "offer" if self.online else "missing")
+            self.set_state(game_id, downloads.state(game_id, "cover", self.online))
         self.changed.emit(game_id)
 
     #############
@@ -197,7 +216,8 @@ class Wall(QListWidget):
     def missing(self, rows: list[int]) -> list[Game]:
         """One game for each cover that can be downloaded."""
         found = {self.games[row].header.game_id: self.games[row] for row in rows}
-        return [game for game_id, game in found.items() if self.states.get(game_id) == "offer"]
+        return [game for game_id, game in found.items()
+                if self.states.get(game_id) in ("offer", "off")]
 
     @property
     def downloading(self) -> bool:
@@ -208,6 +228,9 @@ class Wall(QListWidget):
 
         With better, also if the front of the cover is here, but not all of it.
         """
+        if games and not self.online and not downloads.allow(
+                self.window(), "this cover" if len(games) == 1 else plural(len(games), "cover")):
+            return
         if not self.downloading:
             self.done = self.total = self.failed = 0
         for game in games:
@@ -258,7 +281,8 @@ class Wall(QListWidget):
         self.asked.discard(game_id)
         if image.isNull():
             self.failed += state == "offer"
-            self.set_state(game_id, "" if game_id in self.pictures else state)
+            self.set_state(game_id, "" if game_id in self.pictures else
+                           self.offer if state == "offer" else state)
         else:
             self.show_picture(game_id, image)
         self.counted.emit()
@@ -281,7 +305,7 @@ class Wall(QListWidget):
             downloads.active.discard((game_id, "cover"))
             downloads.finished.emit(game_id, "cover")  # for the other windows
             self.asked.discard(game_id)
-            self.set_state(game_id, "" if game_id in self.pictures else "offer")
+            self.set_state(game_id, "" if game_id in self.pictures else self.offer)
             self.changed.emit(game_id)
         self.counted.emit()
 
@@ -293,7 +317,7 @@ class Wall(QListWidget):
         """The row with an arrow at this point, or -1."""
         index = self.indexAt(point.toPoint())
         if index.isValid() and self.states.get(
-                self.games[index.row()].header.game_id) == "offer":
+                self.games[index.row()].header.game_id) in ("offer", "off"):
             center, radius = arrow_place(cover_place(QRectF(self.visualRect(index))))
             away = point - center
             if math.hypot(away.x(), away.y()) <= radius * 1.4:
@@ -302,6 +326,10 @@ class Wall(QListWidget):
 
     def hover(self, row: int) -> None:
         if row != self.hovered:
+            if old := self.item(self.hovered):
+                old.setToolTip(self.tip(self.games[self.hovered]))
+            if row >= 0 and not self.online:
+                self.item(row).setToolTip(OFF)
             self.hovered = row
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if row >= 0
                                       else Qt.CursorShape.ArrowCursor)

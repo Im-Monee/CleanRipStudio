@@ -5,9 +5,10 @@ import math
 import threading
 
 from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QConicalGradient, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTransform)
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
+from PySide6.QtGui import (QColor, QConicalGradient, QFont, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextOption,
+                           QTransform)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QWidget
 
 from . import themes
 from .dump import DiscHeader
@@ -200,8 +201,13 @@ def case_picture(cover: QImage, black: bool) -> QPixmap:
 
 ####################################################
 # A place without its picture                      #
-# States: "offer", "loading" or "missing".         #
+# States: "offer", "off", "loading" or "missing".  #
+# "off" is an offer that needs internet access.    #
 ####################################################
+
+OFF = "Internet access is off. Click to turn it on."
+NO_COVER = "No cover available"
+
 
 def _place(rect: QRectF, disc: bool) -> QRectF:
     return rect.adjusted(7, 7, -7, -7) if disc else rect.adjusted(12, 6, -12, -6)
@@ -214,7 +220,7 @@ def arrow_place(rect: QRectF, disc: bool = False) -> tuple[QPointF, float]:
 
 
 def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
-               time: float, disc: bool = False) -> None:
+               time: float, disc: bool = False, title: str = "") -> None:
     """active lights up the arrow. time is in seconds, for the animation."""
     text = palette.color(QPalette.ColorRole.WindowText)
     area, shape = _place(rect, disc), QPainterPath()
@@ -230,18 +236,19 @@ def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active:
     p.drawPath(shape)
     if state == "loading":
         _draw_loading(p, area, shape, palette, time, disc)
-    elif state == "offer":
-        _draw_offer(p, rect, palette, active, disc)
-    else:
+    elif state in ("offer", "off"):
+        _draw_offer(p, rect, palette, active, disc, state == "off")
+    elif disc:
         p.setPen(palette.color(QPalette.ColorRole.PlaceholderText))
-        below = area.adjusted(0, area.height() * 0.45, 0, 0) if disc else area
-        p.drawText(below, Qt.AlignmentFlag.AlignCenter,
-                   "No disc art" if disc else "No cover found")
+        p.drawText(area.adjusted(0, area.height() * 0.45, 0, 0), Qt.AlignmentFlag.AlignCenter,
+                   "No disc art")
+    else:
+        _draw_name(p, area, palette, title)
 
 
 def draw_small_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
-                     time: float) -> None:
-    """The same for a small cover, without words."""
+                     time: float, title: str = "") -> None:
+    """The same for a small cover. Only the largest ones have room for words."""
     text = palette.color(QPalette.ColorRole.WindowText)
     area, shape = rect.adjusted(2, 1.5, -2, -1.5), QPainterPath()
     shape.addRoundedRect(area, 5, 5)
@@ -251,18 +258,69 @@ def draw_small_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, a
     p.drawPath(shape)
     if state == "loading":
         _draw_loading(p, area, shape, palette, time, False, small=True)
-    elif state == "offer":
-        _draw_arrow(p, area.center(), min(area.width() * 0.32, 22), active)
+    elif state in ("offer", "off"):
+        center, radius = area.center(), min(area.width() * 0.32, 22)
+        _draw_arrow(p, center, radius, active, off=state == "off")
+        if state == "off" and area.width() > 90:
+            p.setPen(themes.color("text" if active else "muted"))
+            p.drawText(QRectF(area.left(), center.y() + radius + 6, area.width(), 20),
+                       Qt.AlignmentFlag.AlignCenter, "Internet is off")
+    elif state == "missing" and area.width() > 90:
+        _draw_name(p, area, palette, title)
+    elif state == "missing":
+        _draw_no_picture(p, area)
+
+
+def _draw_name(p: QPainter, area: QRectF, palette: QPalette, title: str) -> None:
+    """The name of a game that has no cover, so that it does not look like an error."""
+    p.save()
+    room = area.adjusted(8, 8, -8, -8)
+    wrap = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+    wrap.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+
+    def height(text: str) -> float:
+        return p.boundingRect(QRectF(0, 0, room.width(), 1000), text, wrap).height()
+    font, name = p.font(), QFont(p.font())
+    name.setWeight(QFont.Weight.DemiBold)
+    note = height(NO_COVER)
+    p.setFont(name)
+    while len(title) > 1 and height(title) > room.height() - note - 8:
+        title = title.rstrip("…")[:-1].rstrip() + "…"
+    used = height(title) + 8 if title else 0
+    room.setTop(room.top() + (room.height() - used - note) / 2)
+    p.setPen(palette.color(QPalette.ColorRole.WindowText))
+    p.drawText(room, title, wrap)
+    p.setFont(font)
+    p.setPen(themes.color("muted"))
+    p.drawText(room.adjusted(0, used, 0, 0), NO_COVER, wrap)
+    p.restore()
+
+
+def _draw_no_picture(p: QPainter, area: QRectF) -> None:
+    """An empty picture, for a cover without room for words."""
+    size = area.width() * 0.28
+    pen = QPen(themes.color("muted"), max(1.2, size * 0.1))
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    at = area.center()
+    p.drawRoundedRect(QRectF(at.x() - size, at.y() - size * 0.8, size * 2, size * 1.6), 2, 2)
+    p.drawPolyline([at + QPointF(x, y) * size for x, y in (
+        (-1, 0.55), (-0.4, -0.1), (0.05, 0.35), (0.4, 0.05), (1, 0.55))])
 
 
 def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
-                solid: float = 0) -> None:
-    """solid is for an arrow on a picture, which needs a background."""
-    p.setPen(QPen(themes.color("accent"), 1.5))
-    p.setBrush(themes.color("fill") if active else themes.color("base", solid) if solid
-               else themes.color("accent", 0.16))
+                solid: float = 0, off: bool = False) -> None:
+    """solid is for an arrow on a picture, which needs a background. off crosses it out."""
+    color = "muted" if off else "accent"
+    p.setPen(QPen(themes.color(color), 1.5))
+    p.setBrush(themes.color("fill") if active and not off
+               else themes.color("base", solid) if solid
+               else themes.color(color, 0.3 if active else 0.16 if not off else 0.08))
     p.drawEllipse(center, radius, radius)
-    pen = QPen(themes.color("on" if active else "accent"), radius * 0.13)
+    front = themes.color("text" if active else "muted") if off else themes.color(
+        "on" if active else "accent")
+    pen = QPen(front, radius * 0.13)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -270,21 +328,30 @@ def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
 
     def line(*points: tuple[float, float]) -> None:
         p.drawPolyline([center + QPointF(x, y) * radius for x, y in points])
+    if off:  # a larger arrow without the tray, so that it can be read below the bar
+        line((0, -0.56), (0, 0.54))
+        line((-0.42, 0.12), (0, 0.56), (0.42, 0.12))
+        pen.setColor(themes.color("warn"))
+        pen.setWidthF(radius * 0.16)
+        p.setPen(pen)
+        line((-0.68, -0.68), (0.68, 0.68))
+        return
     line((0, -0.5), (0, 0.2))
     line((-0.3, -0.08), (0, 0.22), (0.3, -0.08))
     line((-0.45, 0.28), (-0.45, 0.5), (0.45, 0.5), (0.45, 0.28))
 
 
-def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool) -> None:
+def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc: bool,
+                off: bool) -> None:
     """An arrow to a tray, in a circle that lights up under the mouse."""
     area = _place(rect, disc)
     center, radius = arrow_place(rect, disc)
-    _draw_arrow(p, center, radius, active)
+    _draw_arrow(p, center, radius, active, off=off)
     p.setPen(palette.color(QPalette.ColorRole.WindowText if active
                            else QPalette.ColorRole.PlaceholderText))
     top = center.y() + radius + (4 if disc else 12)
     p.drawText(QRectF(area.left(), top, area.width(), 20), Qt.AlignmentFlag.AlignCenter,
-               "Get disc" if disc else "Get cover")
+               "Internet is off" if off else "Get disc" if disc else "Get cover")
 
 
 def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPalette, time: float,
@@ -369,7 +436,7 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
 ####################################################################
 
 class ArtView(QWidget):
-    """Shows one picture. States: "offer", "loading", "ready" or "missing"."""
+    """Shows one picture. States: "offer", "off", "loading", "ready" or "missing"."""
 
     clicked = Signal()  # only if there is an arrow
 
@@ -377,6 +444,7 @@ class ArtView(QWidget):
         super().__init__()
         self.setFixedSize(width, height)
         self.disc = disc
+        self.title = ""  # of the game, for one without a picture
         self.state = "missing"
         self.better = False  # a small arrow offers the whole cover
         self.pixmap = QPixmap()
@@ -389,11 +457,12 @@ class ArtView(QWidget):
     def _set(self, state: str) -> None:
         self.state, self.better = state, False
         self.clock.restart()
-        offer = state == "offer"
+        offer = state in ("offer", "off")
         name = "Download the disc" if self.disc else "Download the cover"
         self.setAccessibleName({"offer": name, "loading": "Loading picture", "ready": "Picture",
-                                "missing": "No picture"}[state])
-        self.setToolTip(f"{name} from GameTDB" if offer else "")
+                                "off": f"{name}. Internet access is off",
+                                "missing": "No disc art" if self.disc else NO_COVER}[state])
+        self.setToolTip(OFF if state == "off" else f"{name} from GameTDB" if offer else "")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if offer else Qt.FocusPolicy.NoFocus)
         if offer:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -438,16 +507,19 @@ class ArtView(QWidget):
     def show_missing(self) -> None:
         self._set("missing")
 
-    def show_offer(self) -> None:
-        self._set("offer")
+    def show_offer(self, online: bool = True) -> None:
+        self._set("offer" if online else "off")
+
+    def can_click(self) -> bool:
+        return self.state in ("offer", "off") or self.better
 
     def mouseReleaseEvent(self, event) -> None:
-        if ((self.state == "offer" or self.better) and event.button() == Qt.MouseButton.LeftButton
+        if (self.can_click() and event.button() == Qt.MouseButton.LeftButton
                 and self.rect().contains(event.position().toPoint())):
             self.clicked.emit()
 
     def keyPressEvent(self, event) -> None:
-        if (self.state == "offer" or self.better) and event.key() in (
+        if self.can_click() and event.key() in (
                 Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.clicked.emit()
         else:
@@ -478,7 +550,8 @@ class ArtView(QWidget):
                 _draw_arrow(p, center, 15, self.underMouse() or self.hasFocus(), 0.85)
             return
         draw_empty(p, QRectF(self.rect()), self.palette(), self.state,
-                   self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc)
+                   self.underMouse() or self.hasFocus(), self.clock.elapsed() / 1000, self.disc,
+                   self.title)
 
 
 class Downloads(QObject):
@@ -487,6 +560,7 @@ class Downloads(QObject):
     arrived = Signal(str, str, str)  # game ID, "cover" or "disc", "ready", "missing" or "offer"
     finished = Signal(str, str)  # the same, after active and missing are up to date
     started = Signal(str, str)
+    allowed = Signal()  # the user turned internet access on, to download a picture
 
     def __init__(self):
         super().__init__()
@@ -499,6 +573,22 @@ class Downloads(QObject):
         if state == "missing":
             self.missing.add((game_id, slot))
         self.finished.emit(game_id, slot)
+
+    def state(self, game_id: str, slot: str, online: bool) -> str:
+        """Of a picture that is not saved."""
+        key = game_id, slot
+        return ("loading" if key in self.active else "missing" if key in self.missing
+                else "offer" if online else "off")
+
+    def allow(self, parent: QWidget, what: str) -> bool:
+        """Ask to turn on internet access. Every window hears about a yes."""
+        yes = QMessageBox.question(
+            parent, "Internet Access Is Off", f"Turn on internet access and download {what}?\n\n"
+            "This changes Allow Internet Access in Settings, where you can turn it off again."
+            ) == QMessageBox.StandardButton.Yes
+        if yes:
+            self.allowed.emit()
+        return yes
 
     def start(self, header: DiscHeader, slot: str, kinds: tuple[str, ...]) -> None:
         """Download one picture in a thread."""
@@ -539,9 +629,15 @@ class GameArt(QWidget):
         self.setFixedHeight(cover[1])
         downloads.started.connect(self.on_change)
         downloads.finished.connect(self.on_change)
+        downloads.allowed.connect(self.on_allowed)
+
+    def on_allowed(self) -> None:
+        self.online = True
+        self.refresh()
 
     def show_game(self, header: DiscHeader, online: bool) -> None:
         """Show the saved pictures. The others can be downloaded, if the internet is allowed."""
+        self.cover.title = header.title
         same = (header.game_id, header.system) == (self.header.game_id, self.header.system)
         if same and online == self.online:
             return
@@ -562,10 +658,10 @@ class GameArt(QWidget):
         elif kind:
             view.show_data(find_art(self.header, kinds, False), self.header.system)
             view.offer_better(kind == "front" and self.online and key not in downloads.missing)
-        elif self.online and key not in downloads.missing:
-            view.show_offer()
-        else:
+        elif key in downloads.missing:
             view.show_missing()
+        else:
+            view.show_offer(self.online)
 
     def refresh(self) -> None:
         """Pictures may be new or deleted. One that is still the same does not move."""
@@ -576,6 +672,8 @@ class GameArt(QWidget):
 
     def download(self, slot: str) -> None:
         """Goes on if another game is shown."""
+        if not self.online and not downloads.allow(self.window(), f"this {slot}"):
+            return
         downloads.start(self.header, slot, self.slots[slot][1])
 
     def on_change(self, game_id: str, slot: str) -> None:

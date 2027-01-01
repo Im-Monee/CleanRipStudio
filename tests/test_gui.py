@@ -210,8 +210,8 @@ def test_pictures_are_only_downloaded_when_asked(app, tmp_path, monkeypatch):
         app.processEvents()
     assert art.disc.state == "offer" and len(asked) == 1 and "coverfullHQ" in asked[0]
     other = GameArt(COVER, DISC)
-    other.show_game(header, False)  # offline: what was saved, and nothing to click
-    assert (other.cover.state, other.disc.state) == ("ready", "missing")
+    other.show_game(header, False)  # offline: what was saved, and the other needs a yes
+    assert (other.cover.state, other.disc.state) == ("ready", "off")
     settings = gui.SettingsDialog(gui.Window(app), dict(config.DEFAULTS))
     assert "1 picture " in settings.pictures_note.text()
     settings.pictures_button.click()

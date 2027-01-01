@@ -9,6 +9,7 @@ last five games. The full list is only in the library.
   check. Click on one of them to start only that. While a game runs, its steps and progress are here.
   When every game is checked, you see the covers of the newest ones.
 * A cover that is not saved has an arrow here, too. Click it to download the cover from GameTDB.
+  If internet access is off, the arrow is crossed out, and a click asks whether to turn it on.
 * **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
   the next step.
 * **Recently Finished** has the last games that were merged or checked. Click a game to see its result
@@ -91,7 +92,8 @@ choice. The dot on a cover has the color of its Redump result. Double-click a ga
 
 The arrow on a game downloads its cover, and *Get Missing Covers* downloads all of them. Each cover
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
-time to all at once. If GameTDB refuses some, their arrows come back, and you can try again.
+time to all at once. If GameTDB refuses some, their arrows come back, and you can try again. A game
+without a cover on GameTDB shows its name and *No cover available*.
 
 ### Rename files
 

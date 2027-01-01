@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from cleanripstudio import art, dump, home, library, merge, online, records
+from cleanripstudio import art, config, dump, home, library, merge, online, records
 from test_collection import remember
 from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures)
 from test_gui import LONG, clipped, settle
@@ -217,7 +217,7 @@ def click(window, widget, place):  # noqa: F811
     QTest.mouseMove(widget, widget.rect().bottomRight())
     QTest.mouseMove(widget, point)
     window.app.processEvents()
-    assert widget.toolTip() == home.GET_COVER
+    assert widget.toolTip() in (home.GET_COVER, art.OFF)
     QTest.mouseClick(widget, window.gui.Qt.MouseButton.LeftButton, pos=point)
 
 
@@ -284,9 +284,71 @@ def test_arrow_of_a_cover_that_fails_or_is_missing(no_covers):
         until(window, lambda state=state: window.covers.states[game_id] == state)
         window.fail = False
     assert window.asked == [game_id, game_id]
-    window.settings["online"] = False  # no arrows without internet
+    window.settings["online"] = False  # the other arrows are crossed out
     window.show_home()
     until(window, lambda: set(window.covers.states.values()) == {"missing"})
+    art.downloads.missing.clear()
+    window.show_home()
+    until(window, lambda: set(window.covers.states.values()) == {"off"})
+
+
+def test_covers_ask_for_internet_access(no_covers, monkeypatch):
+    window, asked = no_covers, []
+    box = window.gui.QMessageBox.StandardButton
+    monkeypatch.setattr(window.gui.QMessageBox, "question",
+                        lambda parent, title, text: asked.append(text) or answer)
+    window.settings["online"] = False
+    config.save(window.settings)
+    window.show_finished(window.last_games()[0])
+    button, view, states = window.recent[0], window.game.art.cover, window.covers.states
+    game_id = button.game.dump.header.game_id
+    until(window, lambda: states.get(game_id) == "off")
+    assert view.state == window.game.art.disc.state == "off"
+    assert "Internet access is off" in view.toolTip()
+    button.point(True)
+    assert "Internet access is off" in button.toolTip()
+    answer = box.No
+    click(window, button, button.cover_place())
+    view.clicked.emit()
+    assert len(asked) == 2 and "download this cover?" in asked[0]
+    assert states[game_id] == view.state == "off" and window.asked == []
+    assert not config.load()["online"]
+    answer = box.Yes
+    window.go.set()
+    click(window, button, button.cover_place())
+    until(window, lambda: game_id in window.covers.icons)
+    assert window.asked == [game_id] and len(asked) == 3
+    assert config.load()["online"] and window.settings["online"]
+    assert "off" not in states.values() and window.game.art.disc.state == "offer"
+
+
+def test_the_library_asks_for_internet_access(no_covers, folder, monkeypatch):  # noqa: F811
+    from cleanripstudio import wall
+    window, asked = no_covers, []
+    monkeypatch.setattr(wall, "find_art", lambda header, kinds, online=True, strict=False: b"")
+    box = window.gui.QMessageBox.StandardButton
+    monkeypatch.setattr(window.gui.QMessageBox, "question",
+                        lambda parent, title, text: asked.append(text) or answer)
+    dialog = window.gui.LibraryDialog(window, str(folder), False, "covers")
+    dialog.show()
+    shown = dialog.wall
+    until(window, lambda: shown.states and set(shown.states.values()) == {"off"})
+    dialog.table.setCurrentCell(0, 0)
+    assert dialog.art.cover.state == "off" and dialog.covers_button.isVisible()
+    shown.hover(0)
+    assert "Internet access is off" in shown.item(0).toolTip()
+    shown.hover(-1)
+    assert "Double-click" in shown.item(0).toolTip()
+    answer = box.No
+    dialog.covers_button.click()
+    assert set(shown.states.values()) == {"off"} and not shown.downloading
+    answer = box.Yes
+    dialog.covers_button.click()
+    assert len(asked) == 2 and "download this cover?" in asked[0]  # the games have the same ID
+    assert dialog.online and shown.online and dialog.art.online and window.settings["online"]
+    until(window, lambda: set(shown.states.values()) == {"missing"})
+    assert dialog.art.cover.state == "missing" and dialog.art.cover.title == dialog.current().title
+    dialog.close()
 
 
 def test_covers_can_be_downloaded_during_a_job(no_covers):

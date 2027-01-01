@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
                                QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from . import batch, themes
-from .art import GameArt, LogoView, downloads, draw_small_empty
+from .art import OFF, GameArt, LogoView, downloads, draw_small_empty
 from .dump import DiscHeader, Dump, plural
 from .merge import HashMismatch, Result
 from .online import COVER_KINDS, find_art, saved_kind
@@ -168,7 +168,7 @@ class SmallCovers(QObject):
         self.size = size
         self.icons: dict[str, QIcon] = {}
         self.headers: dict[str, DiscHeader] = {}
-        self.states: dict[str, str] = {}  # without a picture: "offer", "loading" or "missing"
+        self.states: dict[str, str] = {}  # without a picture: "offer", "off", "loading", "missing"
         self.online = False
         self.clock = QElapsedTimer()
         self.clock.start()
@@ -177,6 +177,7 @@ class SmallCovers(QObject):
         self.timer.timeout.connect(self.tick)
         downloads.started.connect(self.on_started)
         downloads.finished.connect(self.on_finished)
+        downloads.allowed.connect(self.on_allowed)
         self.turn = 0  # a newer one stops the thread
         self.drawn.connect(self.on_drawn)
         blank = QPixmap(size * 3)
@@ -198,8 +199,10 @@ class SmallCovers(QObject):
         if game_id in self.icons:
             self.icons[game_id].paint(p, place)
         else:
+            header = self.headers.get(game_id)
             draw_small_empty(p, QRectF(place), QApplication.palette(),
-                             self.states.get(game_id, ""), active, self.clock.elapsed() / 1000)
+                             self.states.get(game_id, "") if game_id else "missing", active,
+                             self.clock.elapsed() / 1000, header.title if header else "")
 
     def load(self, headers: list[DiscHeader], online: bool = False) -> None:
         self.online = online
@@ -231,9 +234,7 @@ class SmallCovers(QObject):
             self.icons[game_id] = QIcon(QPixmap.fromImage(image))
             self.set_state(game_id, "")
             return
-        key = game_id, "cover"
-        self.set_state(game_id, "loading" if key in downloads.active else
-                       "offer" if self.online and key not in downloads.missing else "missing")
+        self.set_state(game_id, downloads.state(game_id, "cover", self.online))
 
     def set_state(self, game_id: str, state: str) -> None:
         self.states[game_id] = state
@@ -249,10 +250,21 @@ class SmallCovers(QObject):
                 self.changed.emit(game_id)
 
     def offers(self, game_id: str) -> bool:
-        return game_id not in self.icons and self.states.get(game_id) == "offer"
+        return game_id not in self.icons and self.states.get(game_id) in ("offer", "off")
+
+    def tip(self, game_id: str) -> str:
+        """What a click on the arrow does."""
+        return OFF if self.states.get(game_id) == "off" else GET_COVER
+
+    def on_allowed(self) -> None:
+        self.online = True
+        for game_id, state in self.states.items():
+            if state == "off":
+                self.set_state(game_id, "offer")
 
     def download(self, game_id: str) -> None:
-        if self.offers(game_id):
+        if self.offers(game_id) and (self.states[game_id] == "offer" or downloads.allow(
+                self.parent().window(), "this cover")):
             downloads.start(self.headers[game_id], "cover", COVER_KINDS)
 
     def on_started(self, game_id: str, slot: str) -> None:
@@ -354,7 +366,9 @@ class GameButton(QPushButton):
         self.on_arrow, self.on_x = on_arrow, on_x
         self.setCursor(Qt.CursorShape.ArrowCursor if self.locked and not (on_arrow or on_x)
                        else Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(GET_COVER if on_arrow else REMOVE if on_x else self.game.dump.title if self.game else "")
+        self.setToolTip("" if not self.game else
+                        self.covers.tip(self.game.dump.header.game_id) if on_arrow else
+                        REMOVE if on_x else self.game.dump.title)
         self.update()
 
     def on_cover(self, game_id: str) -> None:
@@ -488,7 +502,7 @@ class Covers(QWidget):
     def hover(self, n: int) -> None:
         self.hovered = n
         self.setCursor(Qt.CursorShape.ArrowCursor if n < 0 else Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("" if n < 0 else GET_COVER)
+        self.setToolTip("" if n < 0 else self.covers.tip(self.games[n].game_id))
         self.update()
 
     def mouseMoveEvent(self, event) -> None:

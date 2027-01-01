@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QLabel, QLineEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget)
 
 from . import export, library, themes
-from .art import GameArt
+from .art import GameArt, downloads
 from .details_dialog import DetailsDialog
 from .dump import DumpError, gigabytes, plural
 from .duplicates_dialog import DuplicatesDialog
@@ -130,7 +131,9 @@ class LibraryDialog(JobDialog):
         self.table.itemChanged.connect(lambda: self.refresh())
         self.table.cellDoubleClicked.connect(lambda: self.open_details())
         self.wall = Wall()
-        self.wall.online, self.wall.parallel = online, parallel
+        self.wall.parallel = parallel
+        self.wall.set_online(online)
+        downloads.allowed.connect(self.on_allowed)
         self.wall.currentRowChanged.connect(self.on_wall_row)
         self.wall.itemActivated.connect(lambda: self.open_details())
         self.wall.changed.connect(self.on_cover)
@@ -211,6 +214,15 @@ class LibraryDialog(JobDialog):
     def on_wall_row(self, row: int) -> None:
         if row >= 0:
             self.table.setCurrentCell(row, 0)
+
+    def set_online(self, on: bool) -> None:
+        self.online = on
+        self.wall.set_online(on)
+        self.show_game()
+
+    def on_allowed(self) -> None:
+        self.online = True
+        self.refresh()
 
     def get_covers(self) -> None:
         self.wall.download(self.wall.missing(self.shown()))
@@ -380,7 +392,7 @@ class LibraryDialog(JobDialog):
         self.wall.setCurrentRow(self.table.currentRow())
         self.wall.blockSignals(False)
         if game := self.current():
-            self.art.show_game(game.header, self.online)
+            self.art.show_game(replace(game.header, title=game.title), self.online)
             self.show_cover()
 
     def show_details(self) -> None:

@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
-from .art import LogoView
+from .art import LogoView, downloads
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, merged, plan, run_all, status, summary
 from .copies_dialog import CopiesDialog
@@ -364,6 +365,7 @@ class Window(QMainWindow):
 
         # The game that is worked on, and the ones with a problem.
         self.covers = SmallCovers(self, RECENT_COVER)
+        downloads.allowed.connect(self.on_allowed)
         self.game = GameCard(self.covers, str(IMAGES / "logo.png"))
         self.game.chosen.connect(lambda game: self.show_new(game.dump))
         self.game.start_button.clicked.connect(lambda: self.start_ready())
@@ -821,7 +823,8 @@ class Window(QMainWindow):
         card.show_ready([Finished(dump, None) for dump in listed])
         newest = sorted(self.games, key=lambda game: -game.stamp[1])
         card.ready_covers.show_games([] if listed or self.scanning else
-                                     [game.header for game in newest], self.settings["online"])
+                                     [replace(game.header, title=game.title)
+                                      for game in newest], self.settings["online"])
         if self.scanning:
             title, note = "Looking for Dumps…", ""
         elif not folder:
@@ -904,7 +907,7 @@ class Window(QMainWindow):
                 "parts deleted" if dump.parts_deleted else plural(len(dump.parts), "part"),
                 *(["BCA"] if dump.bca else []), *(["dumpinfo"] if info else [])]
         card.details.setText("  ·  ".join(fact for fact in facts if fact))
-        card.art.show_game(header, self.settings["online"])
+        card.art.show_game(replace(header, title=dump.title), self.settings["online"])
         for widget in (card.bar, card.state, card.cancel_button):
             widget.setVisible(busy)
         card.close_button.setVisible(not busy)
@@ -1260,7 +1263,7 @@ class Window(QMainWindow):
             dialog.checked.connect(lambda row: self.on_checked(dialog.games[row]))
             dialog.renamed.connect(self.on_renamed)
         self.background.remove(dialog)
-        dialog.online = dialog.wall.online = self.settings["online"]
+        dialog.set_online(self.settings["online"])
         dialog.wall.parallel = self.settings["parallel_covers"]
         dialog.export_result = dialog.restore_game = None
         dialog.export_games = []
@@ -1350,6 +1353,11 @@ class Window(QMainWindow):
         name, _ = QFileDialog.getOpenFileName(
             self, title, self.settings["library"], "Disc Images (*.iso *.gcm);;All Files (*)")
         return Path(name) if name else None
+
+    def on_allowed(self) -> None:
+        """The user turned internet access on from a cover."""
+        self.settings["online"] = True
+        self.save_settings()
 
     def save_settings(self) -> None:
         try:

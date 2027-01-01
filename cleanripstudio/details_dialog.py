@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from . import details
-from .art import GameArt
+from .art import GameArt, downloads
 from .dump import gigabytes
 from .job_dialog import JobDialog
 from .library import Game
@@ -25,7 +27,8 @@ class DetailsDialog(JobDialog):
                          "anyone can improve on its site.", "Get Details")
         self.game, self.online = game, online
         self.art = GameArt(COVER, DISC)
-        self.art.show_game(game.header, online)
+        self.art.show_game(replace(game.header, title=game.title), online)
+        downloads.allowed.connect(self.on_allowed)
         self.title = Text(game.title, "title")
         self.grid = QGridLayout()
         self.grid.setHorizontalSpacing(18)
@@ -59,6 +62,11 @@ class DetailsDialog(JobDialog):
         self.column.addWidget(self.panel)
         self.column.addLayout(self.bottom)
         self.show_details()
+
+    def on_allowed(self) -> None:
+        self.online = True
+        if self.cancel is None:
+            self.show_details()
 
     def show_details(self) -> None:
         found = details.find(self.game.header.game_id)
