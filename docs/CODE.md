@@ -22,6 +22,10 @@ The logic knows nothing about the window. Both `gui.py` and `cli.py` call the sa
 | `details.py` | year, developer, genre, players, and story from the GameTDB database |
 | `packs.py` | every cover and disc for a console from the packs of GameTDB |
 | `duplicates.py` | finds games with more than one copy and removes the chosen files |
+| `copies.py` | exports many games, one after another |
+| `rename.py` | gives files the names of Redump and takes that back |
+| `dropped.py` | finds out what can be done with files and folders |
+| `awake.py`, `notify.py` | keep the computer awake during a job and tell the user when it ends |
 | `card.py` | finds a connected SD card with dumps |
 | `config.py` | settings and folders |
 | `cli.py` | the numbered menu and the commands |

@@ -5,21 +5,23 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QDesktopServices, QFont, QFontDatabase, QIcon,
-                           QKeySequence)
+                           QKeySequence, QPainter, QPen)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialogButtonBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                                QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import __version__, card, config, diagnose, library, records, themes
+from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
 from .art import LogoView, downloads
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, merged, plan, run_all, status, summary
+from .copies_dialog import CopiesDialog
 from .details_dialog import DetailsDialog
 from .diagnose_dialog import DiagnoseDialog
 from .dump import (DiscHeader, Dump, DumpError, from_iso, from_parts, gigabytes, part_number,
@@ -33,6 +35,7 @@ from .library import Game, open_game
 from .library_dialog import LibraryDialog
 from .merge import (Cancelled, HashMismatch, OutputError, Result, deletable_parts, delete_parts,
                     is_in_place)
+from .notify import Notifier
 from .online import (GUIDE_PAGE, HOME_PAGE, ISSUES_PAGE, RELEASE_PAGE, SEARCH_URL, RedumpResult,
                      newer_version)
 from .pick_dialog import PickDialog
@@ -56,6 +59,7 @@ IMAGES = Path(__file__).parent / "images"
 
 class Signals(QObject):
     scanned = Signal(object, object)  # dumps, error text
+    dropped = Signal(object, str)  # dropped.Found, error text
     listed = Signal(int, object, object)  # the turn, the games of the library, its new dumps
     progress = Signal(str, float)
     started = Signal(object)  # Job
@@ -155,6 +159,46 @@ class AboutDialog(Dialog):
         self.column.addLayout(row)
 
 
+class DropArea(QWidget):
+    """Covers the page while files are held over it."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def show_on(self, place: QRect) -> None:
+        self.setGeometry(place)
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        back = themes.color("window")
+        back.setAlphaF(0.94)
+        p.fillRect(self.rect(), back)
+        area = QRectF(self.rect()).adjusted(24, 24, -24, -24)
+        p.setPen(QPen(themes.color("accent"), 2, Qt.PenStyle.DashLine))
+        p.setBrush(themes.color("base"))
+        p.drawRoundedRect(area, 14, 14)
+        middle = area.center()
+        name = themes.color("accent").name()
+        icon("import", name, 56).paint(p, QRectF(middle.x() - 28, middle.y() - 74, 56, 56
+                                                 ).toRect())
+        font = QFont(self.font())
+        font.setPointSizeF(font.pointSizeF() * 1.7)
+        font.setWeight(QFont.Weight.DemiBold)
+        for text, top, style, color in (
+                ("Drop Your Files Here", 0, font, "text"),
+                ("Dumps are merged, ISOs are checked with Redump, and a compressed game is "
+                 "restored to an ISO.", 40, self.font(), "muted")):
+            p.setFont(style)
+            p.setPen(themes.color(color))
+            p.drawText(QRectF(area.x(), middle.y() + top, area.width(), 36),
+                       Qt.AlignmentFlag.AlignCenter, text)
+
+
 ###############
 # Main window #
 ###############
@@ -180,6 +224,7 @@ class Window(QMainWindow):
         self.closing = False
         self.signals = Signals()
         self.signals.scanned.connect(self.on_scanned)
+        self.signals.dropped.connect(self.on_dropped)
         self.signals.listed.connect(self.on_listed)
         self.signals.progress.connect(self.on_progress)
         self.signals.started.connect(self.on_started)
@@ -192,6 +237,8 @@ class Window(QMainWindow):
         self.setWindowTitle("CleanRip Studio")
         smallest_size(self, 1180, 780)
         self.build()
+        self.notifier = Notifier(self, str(IMAGES / "icon.png"))
+        self.setAcceptDrops(True)
         self.setFocus()  # no button looks chosen at the start
         self.use_theme()
         app.styleHints().colorSchemeChanged.connect(lambda: self.use_theme())
@@ -244,6 +291,8 @@ class Window(QMainWindow):
         tools.addSeparator()
         add(tools, "&Export…", self.open_export,
                 "Write a WBFS or RVZ copy of an ISO that was checked", "Ctrl+E")
+        add(tools, "Export Se&veral Games…", self.open_copies_window,
+                "Write a WBFS or RVZ copy of many ISOs in the library at once")
         add(tools, "Restore I&SO…", self.open_restore,
                 "Turn an RVZ, WBFS, WIA, or CISO file back into an ISO")
         tools.addSeparator()
@@ -404,6 +453,7 @@ class Window(QMainWindow):
         layout.addLayout(grid)
         layout.addLayout(recent)
         self.setCentralWidget(root)
+        self.drop_area = DropArea(self)
 
     def use_theme(self) -> None:
         """The colors of the settings. The icons are drawn again with them."""
@@ -424,10 +474,13 @@ class Window(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "Choose the Folder with Your Games",
                                                   self.settings["library"])
         if folder:
-            self.settings["library"] = folder
-            self.save_settings()
-            self.games, self.new_dumps, self.shown = [], [], None
-            self.load_games()
+            self.use_folder(folder)
+
+    def use_folder(self, folder: str) -> None:
+        self.settings["library"] = folder
+        self.save_settings()
+        self.games, self.new_dumps, self.shown = [], [], None
+        self.load_games()
 
     def load_games(self) -> None:
         """Read the folder again. The old list stays until the new one is here."""
@@ -534,6 +587,76 @@ class Window(QMainWindow):
             return
         self.merge(dumps)
 
+    #########################
+    # Files dropped on here #
+    #########################
+
+    def dragEnterEvent(self, event) -> None:
+        urls = event.mimeData().urls()
+        if urls and all(url.isLocalFile() for url in urls) and not (self.cancel or self.scanning):
+            event.setDropAction(Qt.DropAction.CopyAction)  # never moved
+            event.accept()
+            self.drop_area.show_on(self.centralWidget().geometry())
+
+    def dragLeaveEvent(self, _event) -> None:
+        self.drop_area.hide()
+
+    def dropEvent(self, event) -> None:
+        self.drop_area.hide()
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls()]
+        # Later: the other program waits until this returns.
+        QTimer.singleShot(0, lambda: self.take(paths))
+
+    def take(self, paths: list[Path]) -> None:
+        if self.cancel or self.scanning:
+            return
+        self.scanning = True
+        self.show_home()
+
+        def work() -> None:
+            try:
+                found, error = dropped.look(paths), ""
+            except (DumpError, OSError) as problem:
+                found, error = None, str(problem)
+            try:
+                self.signals.dropped.emit(found, error)
+            except RuntimeError:
+                pass  # the window was closed
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_dropped(self, found: dropped.Found | None, error: str) -> None:
+        """Merge the dumps, check the finished games, or restore one compressed game."""
+        self.scanning = False
+        self.show_home()
+        self.activateWindow()
+        if found is None:
+            QMessageBox.warning(self, "Cannot Use These Files", error)
+        elif found.to_restore:
+            self.open_restore(found.to_restore)
+        elif found.folder:
+            self.ask_about_folder(found)
+        elif found.games:
+            self.merge(found.dumps + [game.as_dump() for game in found.games])
+        else:
+            self.on_scanned(found.dumps, "")
+
+    def ask_about_folder(self, found: dropped.Found) -> None:
+        box = QMessageBox(QMessageBox.Icon.Question, "What Do You Want to Do?",
+                          breakable(f"{found.folder}\n\nThis folder has "
+                                    f"{plural(len(found.games), 'finished game')}."), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        check = box.addButton("Check with Redump", QMessageBox.ButtonRole.AcceptRole)
+        use = box.addButton("Use as My Library", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(check)
+        box.exec()
+        if box.clickedButton() is check:
+            self.merge([game.as_dump() for game in found.games])
+        elif box.clickedButton() is use:
+            self.use_folder(str(found.folder))
+
     def load_covers(self) -> None:
         """Read the saved covers that are not here yet."""
         self.covers.load([header for header in self.headers() if header.game_id])
@@ -578,7 +701,7 @@ class Window(QMainWindow):
         return found
 
     def problems(self) -> list[Finished]:
-        """The games that are damaged or not in Redump, without the ones that are gone."""
+        """The games that are damaged, not in Redump, or without one of their discs."""
         found, there = [], set()
         for game in list(self.finished.values())[::-1]:
             if game.place not in there:
@@ -589,7 +712,14 @@ class Window(QMainWindow):
             if game.outcome and game.path not in there:
                 if (one := Finished(game.as_dump(), game.outcome)).problem:
                     found.append(one)
-        return sorted(found, key=lambda game: game.words[1] != "bad")  # the worst first
+        found.sort(key=lambda game: game.words[1] != "bad")  # the worst first
+        listed, games = {game.place for game in found}, set()
+        for game in self.games:
+            disc = game.header.system, game.header.game_id
+            if game.missing and game.path not in listed and disc not in games:
+                games.add(disc)  # once, also if two of three discs are there
+                found.append(Finished(game.as_dump(), game.outcome, library.missing_text(game)))
+        return found
 
     def ready(self) -> tuple[list[Dump], list[Dump]]:
         """What the folder has to merge, and to check."""
@@ -604,8 +734,9 @@ class Window(QMainWindow):
             self.show_ready()
         else:
             self.show_dump(self.shown)
-        nothing = ("No game is damaged or missing from Redump." if self.games or self.finished
-                   else "Games that are damaged or not in Redump will be here.")
+        nothing = ("No game is damaged, without a disc, or missing from Redump."
+                   if self.games or self.finished else
+                   "Games that are damaged, without a disc, or not in Redump will be here.")
         self.attention.show_games(self.problems(), nothing)
         last = self.last_games()
         self.no_recent.setVisible(not last)
@@ -687,6 +818,9 @@ class Window(QMainWindow):
 
     def show_finished(self, game: Finished) -> None:
         key = self.key(game.dump)
+        if game.outcome is None:  # not checked: only a disc is missing
+            self.show_new(game.dump)
+            return
         self.results[key] = game.outcome
         self.stages.setdefault(key, "verify")  # the step that failed, if the file is damaged
         self.show_game(game.dump)
@@ -784,6 +918,10 @@ class Window(QMainWindow):
                 notes.append(copy_status(job)[0])
         if dump.parts_deleted:
             notes.append("The .part files were deleted. The ISO is now the only copy.")
+        for game in self.games:
+            if game.missing and game.path in (*dump.parts, result.iso if done else None):
+                notes.append(f"{library.missing_text(game)}: it is not in the folder of the "
+                             "library.")
         if key in self.not_deleted:
             notes.append("Could not delete:\n" + "\n".join(self.not_deleted[key]))
         self.game.notes.setText("\n\n".join(notes))
@@ -855,7 +993,8 @@ class Window(QMainWindow):
         self.game.cancel_button.setEnabled(True)
         self.show_home()
         online = self.settings["online"]
-        last = [("", -1)]
+        last, since = [("", -1)], time.monotonic()
+        self.since = since
 
         def progress(stage: str, value: float) -> None:
             step = (stage, int(value * 1000))
@@ -864,8 +1003,9 @@ class Window(QMainWindow):
                 self.signals.progress.emit(stage, value)
 
         def work() -> None:
-            run_all(jobs, progress, cancel, online, self.signals.started.emit,
-                    self.signals.finished.emit)
+            with awake.keep():
+                run_all(jobs, progress, cancel, online, self.signals.started.emit,
+                        self.signals.finished.emit)
             self.signals.all_done.emit(jobs)
         threading.Thread(target=work).start()
 
@@ -966,6 +1106,10 @@ class Window(QMainWindow):
             self.close()
             return
         self.show_home()
+        if not any(isinstance(job.outcome, Cancelled) for job in jobs):
+            only = Finished(jobs[0].dump, jobs[0].outcome)
+            self.job_ended(*(("The Games Are Done", summary(jobs)) if len(jobs) > 1
+                             else (only.dump.title, only.words[0])), self.since)
         if len(jobs) > 1 or jobs[0].kind:
             SummaryDialog(self, jobs).exec()
         self.offer_to_delete(jobs)
@@ -974,6 +1118,10 @@ class Window(QMainWindow):
     ###########
     # Notices #
     ###########
+
+    def job_ended(self, title: str, text: str, since: float) -> None:
+        if self.settings["notify"] and not self.closing:
+            self.notifier.job_ended(title, text, time.monotonic() - since)
 
     def show_notices(self) -> None:
         """The buttons beside the menus. The menu bar does not follow their size by itself."""
@@ -1057,10 +1205,12 @@ class Window(QMainWindow):
                                    self.settings["library_view"],
                                    self.settings["parallel_covers"])
             dialog.checked.connect(lambda row: self.on_checked(dialog.games[row]))
+            dialog.renamed.connect(self.on_renamed)
         self.background.remove(dialog)
         dialog.online = dialog.wall.online = self.settings["online"]
         dialog.wall.parallel = self.settings["parallel_covers"]
         dialog.export_result = dialog.restore_game = None
+        dialog.export_games = []
         dialog.exec()
         if (dialog.folder, dialog.view) != (self.settings["library"],
                                             self.settings["library_view"]):
@@ -1071,6 +1221,8 @@ class Window(QMainWindow):
         if result := dialog.export_result:
             self.open_window(ExportDialog, lambda: ExportDialog(self, result,
                                                                 self.settings["online"]))
+        if dialog.export_games:
+            self.open_copies_window(dialog.games, dialog.export_games)
         if dialog.restore_game:
             self.open_restore(dialog.restore_game)
 
@@ -1079,6 +1231,13 @@ class Window(QMainWindow):
         if game.outcome:
             self.remember(game.as_dump(), game.outcome)
             self.show_home()
+
+    def on_renamed(self, moved: dict[Path, Path]) -> None:
+        """The results with the old names are gone. The folder is read again after this."""
+        for key in [key for key, game in self.finished.items() if game.place in moved]:
+            del self.finished[key]
+        if self.shown and not self.cancel and moved.keys() & set(self.shown.parts):
+            self.shown = None
 
     def open_restore(self, game: Game | None = None) -> None:
         self.open_window(RestoreDialog, lambda: RestoreDialog(
@@ -1151,9 +1310,22 @@ class Window(QMainWindow):
         """Two activities in one: a small menu under the button."""
         menu = QMenu(self)
         menu.addAction("Export as WBFS or RVZ…").triggered.connect(lambda: self.open_export())
+        menu.addAction("Export Several Games…").triggered.connect(
+            lambda: self.open_copies_window())
         menu.addAction("Convert Region…").triggered.connect(lambda: self.open_region())
         button = self.activities[5]
         menu.popup(button.mapToGlobal(QPoint(0, button.height())))
+
+    def open_copies_window(self, games: list[Game] | None = None,
+                           chosen: list[Path] | None = None) -> None:
+        games = self.games if games is None else games
+        old = self.background.find(CopiesDialog)
+        if not (old and old.busy()) and not any(game.kind == "ISO" for game in games):
+            QMessageBox.information(self, "No ISOs in the Library", "This exports the ISOs in the "
+                                    "folder with your games. There are none now.")
+            return
+        self.open_window(CopiesDialog, lambda: CopiesDialog(
+            self, games, chosen or [], self.settings["online"]))
 
     def open_export(self) -> None:
         """Export the ISO in the card, or one that the user chooses."""

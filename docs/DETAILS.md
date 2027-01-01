@@ -13,6 +13,14 @@ last five games. The full list is only in the library.
   and what you can do with it.
 * **Merge a Dump** finds the dumps in a folder. If there is more than one, you choose the ones to merge.
 
+### Drag and drop
+
+Drag files or folders onto the main window. The program finds out what they are: dumps are merged,
+finished games are checked with Redump, and one compressed game is restored to an ISO.
+
+* One part is enough: the program finds the others in the same folder.
+* For a folder with finished games, it asks whether to check them or to use the folder as your library.
+
 ## Import an SD card
 
 *File > Import SD Card*. The button turns blue when a connected card has finished dumps. You choose the folder for your
@@ -82,6 +90,25 @@ The arrow on a game downloads its cover, and *Get Missing Covers* downloads all 
 appears as soon as it is there. *File > Settings* has how many are downloaded together: from one at a
 time to all at once. If GameTDB refuses some, their arrows come back, and you can try again.
 
+### Rename files
+
+*Rename Files* in the library gives your files the names of Redump. You see every old and new name
+before anything changes, and you choose the files.
+
+* Simple names are like those of merged games. Full names also have the region and the languages. Two
+  versions of a game in one folder always get their full names.
+* A file is never replaced. All the files of a split game are renamed together.
+* Files that are named like the game ID stay as they are because USB loaders need that name. So do files
+  that belong to a CleanRip dump.
+* *Undo Last Renaming* gives the old names back, even after the program was closed. A file that changed
+  in the meantime is left alone.
+
+### Missing discs
+
+Some games have more than one disc. If one of them is not in your folder, the main window and the
+library show which one is missing. Redump knows how many discs a game has, so the game must be checked
+once.
+
 ### All the covers and discs
 
 *File > Settings* has a button for Wii and one for GameCube. They download every cover and disc for
@@ -148,6 +175,12 @@ again. A job that ended stays there until you open it.
 
 If you close the program while something is working, it asks first. Unfinished files are deleted.
 
+If a job takes more than half a minute and you are using another program, a message tells you when it
+ends. You can turn this off in the settings. In the numbered menu, it is a sound.
+
+The computer does not go to sleep by itself during a job. The screen can still turn off. On Linux, this
+needs systemd.
+
 ## Several games
 
 *Merge a Dump* lists the games in a folder, each with a check box. *Select All* takes all of them.
@@ -176,6 +209,14 @@ writing, the whole game is read back from the copy, and its checksums must be th
 If not, the copy is deleted.
 
 A WBFS file over 4 GB does not fit on a FAT32 drive, and the program does not split it.
+
+### Many games at once
+
+Check the games in the library and choose *Export Games*, or use *Tools > Export Several Games*. Before
+it starts, the window shows how much space the copies can need at most.
+
+* A game with an error does not stop the next ones. An ISO that has not been checked yet is checked first.
+* GameCube games are left out if you choose WBFS. Files that are already there are not replaced.
 
 ## Restore ISO
 
@@ -210,12 +251,17 @@ On Windows, use `CleanRipStudio-cli.exe`; on Linux, `./start-linux.sh`:
     ./start-linux.sh library ~/Games --verify -y
     ./start-linux.sh library ~/Games --search mario --console wii --region europe --result match
     ./start-linux.sh library ~/Games --duplicates
+    ./start-linux.sh library ~/Games --result missing-discs
+    ./start-linux.sh rename ~/Games -y
+    ./start-linux.sh rename --undo
+    ./start-linux.sh open ~/Downloads/GAME
     ./start-linux.sh details ~/Games/GAME.iso -y
     ./start-linux.sh pictures wii -y
     ./start-linux.sh list /media/sd
     ./start-linux.sh merge /media/sd -o ~/ISOs -y
     ./start-linux.sh check ~/ISOs
     ./start-linux.sh export ~/ISOs/GAME.iso rvz -y
+    ./start-linux.sh export ~/ISOs rvz -o ~/Games -y
     ./start-linux.sh restore ~/Games/GAME.rvz -o ~/ISOs -y
     ./start-linux.sh region ~/ISOs/GAME.iso usa -y
 

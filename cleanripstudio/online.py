@@ -12,6 +12,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
 
@@ -187,6 +188,23 @@ def discs_of_size(size: int, system: str, dump_folder: Path, online: bool) -> li
             hashes = {ours: rom.get(theirs, "").lower() for ours, theirs in _DAT_KEYS.items()}
             if rom.get("size", str(size)) == str(size) and all(hashes.values()):
                 found.append(hashes)
+    return found
+
+
+@lru_cache(maxsize=8)
+def _names(path: Path, _date: int) -> dict[str, str]:
+    return {rom.get("sha1", "").lower(): game.get("name", "")
+            for game in ET.parse(path).getroot().iter("game") for rom in game.iter("rom")}
+
+
+def saved_names(system: str, folder: Path) -> dict[str, str]:
+    """The name of every disc in the saved Redump lists, by its SHA-1. Without the internet."""
+    found: dict[str, str] = {}
+    for path, _source in _lists(system, folder, False):
+        try:
+            found |= _names(path, path.stat().st_mtime_ns)
+        except (OSError, ET.ParseError):
+            continue
     return found
 
 

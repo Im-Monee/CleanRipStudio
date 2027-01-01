@@ -18,6 +18,7 @@ from .duplicates_dialog import DuplicatesDialog
 from .job_dialog import JobDialog, tool_allowed
 from .merge import Cancelled, Result
 from .online import RedumpResult
+from .rename_dialog import RenameDialog
 from .wall import Wall
 from .widgets import Columns, Text, cell, fit_rows, fix_size, side_panel
 
@@ -27,6 +28,7 @@ COVER, DISC = (150, 210), (134, 134)
 class LibraryDialog(JobDialog):
     scanned = Signal(object, list, str)  # folder, games, error text
     checked = Signal(int)
+    renamed = Signal(object)  # the old and new path of each game
 
     WIDTH, HEIGHT = 1200, 740  # not from its text: the list scrolls
 
@@ -41,6 +43,7 @@ class LibraryDialog(JobDialog):
         self.games: list[library.Game] = []
         self.export_result: Result | None = None  # set when the user wants to export a game
         self.restore_game: library.Game | None = None  # the same for restoring its ISO
+        self.export_games: list[Path] = []  # the same for the games with a check mark
         self.scanned.connect(self.on_scanned)
         self.checked.connect(self.on_checked)
 
@@ -51,6 +54,9 @@ class LibraryDialog(JobDialog):
         self.duplicates_button = QPushButton("Find Duplicates…")
         self.duplicates_button.setToolTip("Show the games that are in this folder more than once")
         self.duplicates_button.clicked.connect(lambda: self.open_duplicates())
+        self.rename_button = QPushButton("Rename Files…")
+        self.rename_button.setToolTip("Give the files the names that Redump has for them")
+        self.rename_button.clicked.connect(lambda: self.open_rename())
         self.list_button, self.wall_button = QPushButton("List"), QPushButton("Covers")
         self.list_button.setObjectName("left")
         self.list_button.setToolTip("A list with the details of the selected game beside it")
@@ -73,6 +79,7 @@ class LibraryDialog(JobDialog):
         top.addWidget(self.folder_button)
         top.addWidget(self.refresh_button)
         top.addWidget(self.duplicates_button)
+        top.addWidget(self.rename_button)
         top.addWidget(self.covers_button)
         top.addWidget(self.stop_button)
         self.select_all = QCheckBox("Select All")
@@ -80,7 +87,11 @@ class LibraryDialog(JobDialog):
         top.addSpacing(8)
         top.addWidget(self.select_all)
         top.addStretch()
-        top.addWidget(self.summary)
+        title = QHBoxLayout()
+        self.column.removeWidget(self.heading)
+        title.addWidget(self.heading, 1)
+        title.addWidget(self.summary)
+        self.column.insertLayout(0, title)
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by name or ID")
@@ -90,7 +101,8 @@ class LibraryDialog(JobDialog):
                 (self.system, "All Consoles", (("Wii", "wii"), ("GameCube", "gc"))),
                 (self.region, "All Regions", ()),
                 (self.status, "All Results", [(text, key) for key, (text, _)
-                                              in library.STATUS.items()])):
+                                              in library.STATUS.items()]
+                 + [("Missing Discs", "missing")])):
             box.addItem(name, "")
             for text, value in choices:
                 box.addItem(text, value)
@@ -144,6 +156,10 @@ class LibraryDialog(JobDialog):
                                       "from the last time")
         self.verify_button.clicked.connect(lambda: self.start(verify=True))
         self.bottom.insertWidget(self.bottom.count() - 1, self.verify_button)
+        self.copies_button = QPushButton()
+        self.copies_button.setToolTip("Write a WBFS or RVZ copy of each ISO with a check mark")
+        self.copies_button.clicked.connect(lambda: self.export_chosen())
+        self.bottom.insertWidget(self.bottom.count() - 1, self.copies_button)
         side = QVBoxLayout()
         side.setSpacing(10)
         side.addWidget(self.art)
@@ -383,6 +399,8 @@ class LibraryDialog(JobDialog):
         elif game and game.kind != "ISO" and game.record and game.record.status == "no_match":
             text += ("\n\nMany programs leave out unused data when they compress files. The game can "
                      "be fine, but Redump cannot confirm it.")
+        if game and game.missing:
+            text += f"\n\n{library.missing_text(game)}: it is not in this folder."
         self.details.setText(text)
 
     def open_details(self) -> None:
@@ -401,6 +419,15 @@ class LibraryDialog(JobDialog):
         if dialog.removed:
             self.load()
 
+    def open_rename(self) -> None:
+        dialog = RenameDialog(self, self.games)
+        dialog.renamed.connect(self.renamed)
+        changed: list[dict] = []
+        dialog.renamed.connect(changed.append)
+        dialog.exec()
+        if any(changed):
+            self.load()
+
     def show_in_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current().path.parent)))
 
@@ -410,6 +437,13 @@ class LibraryDialog(JobDialog):
         record = game.record
         self.export_result = Result(game.path, record.hashes, None,
                                     RedumpResult(record.status, record.name), (), game.stamp)
+        self.close()
+
+    def isos(self) -> list[Path]:
+        return [self.games[row].path for row in self.selected() if self.games[row].kind == "ISO"]
+
+    def export_chosen(self) -> None:
+        self.export_games = self.isos()
         self.close()
 
     def restore(self) -> None:
@@ -426,9 +460,13 @@ class LibraryDialog(JobDialog):
         for widget in (self.folder_button, self.refresh_button, self.table, self.select_all,
                        self.search, self.system, self.region, self.status, self.restore_button,
                        self.wall, self.details_button, self.duplicates_button, self.list_button,
-                       self.wall_button):
+                       self.wall_button, self.rename_button):
             widget.setEnabled(not busy)
         self.duplicates_button.setVisible(bool(self.games))
+        self.rename_button.setVisible(bool(self.games))
+        isos = len(self.isos())
+        self.copies_button.setVisible(not busy and isos > 0)
+        self.copies_button.setText(f"Export {plural(isos, 'Game')}…")
         shown = len(self.shown())
         covers = self.view == "covers"
         self.stop_button.setVisible(bool(self.wall.queue))
@@ -475,6 +513,7 @@ class LibraryDialog(JobDialog):
 
     def on_done(self, outcome: object) -> None:
         self.prefix = ""
+        library.find_missing(self.games)  # the checksums say more than before
         errors = outcome if isinstance(outcome, list) else [str(outcome)]
         if errors and not isinstance(outcome, Cancelled):
             self.progress.setFormat("Failed")

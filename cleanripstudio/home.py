@@ -75,6 +75,10 @@ def icon(name: str, color: str, size: int = 18) -> QIcon:
         line((3.5, 14), (3.5, 20.5), (20.5, 20.5), (20.5, 14))
         line((12, 15.5), (12, 3.5))
         line((8, 7.5), (12, 3.5), (16, 7.5))
+    elif name == "import":
+        line((3.5, 14), (3.5, 20.5), (20.5, 20.5), (20.5, 14))
+        line((12, 3.5), (12, 15.5))
+        line((8, 11.5), (12, 15.5), (16, 11.5))
     elif name == "palette":
         p.drawEllipse(QRectF(3, 3, 18, 18))
         for x, y in ((8, 9.5), (12, 7.2), (16, 9.5), (8.5, 14.5)):
@@ -213,11 +217,14 @@ class SmallCovers(QObject):
 @dataclass
 class Finished:
     dump: Dump
-    outcome: Result | Exception
+    outcome: Result | Exception | None
+    missing: str = ""  # which discs are not there, if that is the problem
 
     @property
     def words(self) -> tuple[str, str]:
         """A few words, and a state from steps.STATES."""
+        if self.missing:
+            return self.missing, "warn"
         if isinstance(self.outcome, HashMismatch):
             return "Damaged", "bad"
         if isinstance(self.outcome, Result) and self.outcome.redump.status == "match":
@@ -437,7 +444,7 @@ class GameCard(Card):
 
 
 class AttentionCard(Card):
-    """The games that are damaged or not in Redump: the first three, and how many more."""
+    """The games that are damaged, not in Redump, or without a disc: the first three."""
 
     ROWS = 3
 
@@ -471,7 +478,7 @@ class AttentionCard(Card):
     @staticmethod
     def action(game: Finished) -> str:
         """What its button does. Only an ISO can be repaired."""
-        text = game.words[0]
+        text = "Not in Redump" if game.missing else game.words[0]
         if text == "Damaged" and game.dump.kind == "ISO":
             return "Repair Dump…"
         return "Game Details…" if text in ("Damaged", "Not in Redump") else "Show the Error"

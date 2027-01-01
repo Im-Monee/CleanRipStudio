@@ -6,8 +6,9 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QComboBox
 
-from cleanripstudio import batch, config, dump, gui, merge
+from cleanripstudio import batch, config, dump, gui, library, merge
 from cleanripstudio.art import GameArt
+from cleanripstudio.rename_dialog import RenameDialog
 from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures)
 
 
@@ -98,7 +99,8 @@ def windows(app, tmp_path, sizes, monkeypatch):
              gui.LibraryDialog(main, str(folder), False),
              gui.RepairDialog(main, [dumped], str(folder), False),
              gui.RestoreDialog(main, str(folder), False),
-             gui.AboutDialog(main), gui.PickDialog(main, [dumped] * 3),
+             gui.AboutDialog(main), gui.CopiesDialog(main, library.scan(folder), [], False),
+             RenameDialog(main, library.scan(folder)), gui.PickDialog(main, [dumped] * 3),
              gui.DiagnoseDialog(main, dumped, False)]
     for window in found[7:9]:
         window.show_text("The Dump Was Not Repaired", f"{LONG} cannot be read in {folder}. " * 3)

@@ -112,7 +112,8 @@ class SettingsDialog(Dialog):
         for number, (name, drawing, page) in enumerate((
                 ("Appearance", "palette", self.appearance()),
                 ("Covers and Discs", "picture", self.covers()),
-                ("Internet and Results", "globe", self.page(self.internet(), self.results())))):
+                ("Internet and Results", "globe", self.page(self.internet(), self.jobs(),
+                                                                self.results())))):
             button = QPushButton("  " + name)
             button.setObjectName("page")
             button.setCheckable(True)
@@ -245,6 +246,14 @@ class SettingsDialog(Dialog):
         card.add("Allow Internet Access", "For the covers, the Redump list, nodtool, and the "
                  "notice of new versions. Without it, the program uses what it saved before.",
                  self.online)
+        return card
+
+    def jobs(self) -> QWidget:
+        self.notify = Switch(self.settings["notify"])
+        self.notify.toggled.connect(lambda on: self.change("notify", on))
+        card = Card()
+        card.add("Tell Me When a Long Job Ends", "Shows a message if you are using another "
+                 "program. During a job, the computer does not go to sleep by itself.", self.notify)
         return card
 
     ###########

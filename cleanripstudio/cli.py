@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import sys
 import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from typing import Iterator
 
-from . import (__version__, card, config, details, diagnose, duplicates, export, library, packs,
-               records, region, repair, restore)
+from . import (__version__, awake, card, config, copies, details, diagnose, dropped, duplicates,
+               export, library, packs, records, region, rename, repair, restore)
 from .batch import Job, copy_status, plan, plan_import, run_all, status, summary
 from .dump import (Dump, DumpError, file_size, from_iso, from_parts, gigabytes, plural, scan,
                    scan_isos)
@@ -26,8 +29,23 @@ STAGES = {"merge": "Writing", "verify": "Verifying", "redump": "Checking Redump"
           "diagnose": "Examining", "compare": "Comparing", "restore": "Restoring",
           "packs": "Reading", "pictures": "Pictures"}
 RESULTS = {"match": "match", "no-match": "no_match", "not-checked": "unavailable",
-           "damaged": "damaged"}  # for scripts, and the key of library.STATUS
+           # for scripts, and what library.Filter calls them
+           "damaged": "damaged", "missing-discs": "missing"}
 MARKS = {"ok": "OK", "warn": "??", "bad": "!!", "todo": "--"}
+
+
+##############
+# Long jobs  #
+##############
+
+@contextmanager
+def working() -> Iterator[None]:
+    """The computer stays awake, and after half a minute the terminal makes a sound at the end."""
+    since = time.monotonic()
+    with awake.keep():
+        yield
+    if time.monotonic() - since >= 30 and sys.stdout.isatty() and config.load()["notify"]:
+        print("\a", end="", flush=True)
 
 
 ###################################################################
@@ -253,7 +271,8 @@ def execute(jobs: list[Job], settings: dict, checking: bool = False) -> bool:
         else:
             print(f"\nERROR: {job.outcome}")
 
-    run_all(jobs, print_progress, Event(), settings["online"], started, finished)
+    with working():
+        run_all(jobs, print_progress, Event(), settings["online"], started, finished)
     if many:
         print(f"\nSummary: {summary(jobs)}")
         for job in jobs:
@@ -300,7 +319,8 @@ def find_damage(dump: Dump, settings: dict, output: str | None = None,
         return False
     get_tool()
     try:
-        result = diagnose.diagnose(dump, folder, print_progress)
+        with working():
+            result = diagnose.diagnose(dump, folder, print_progress)
     except (KeyboardInterrupt, Cancelled):
         print("\nCanceled. The temporary file was deleted.")
         return False
@@ -346,8 +366,9 @@ def repair_dumps(paths: list[Path], settings: dict, output: str | None = None,
             return False
         get_tool()
     try:
-        done = repair.repair(dumps, target, print_progress, overwrite=target.exists(),
-                             online=settings["online"])
+        with working():
+            done = repair.repair(dumps, target, print_progress, overwrite=target.exists(),
+                                 online=settings["online"])
     except (KeyboardInterrupt, Cancelled):
         print("\nCanceled. The unfinished file was deleted.")
         return False
@@ -416,8 +437,9 @@ def restore_iso(source: Path, settings: dict, output: str | None = None,
         return False
     get_tool()
     try:
-        result = restore.restore(game, target, print_progress, overwrite=target.exists(),
-                                 online=settings["online"])
+        with working():
+            result = restore.restore(game, target, print_progress, overwrite=target.exists(),
+                                     online=settings["online"])
     except (KeyboardInterrupt, Cancelled):
         print("\nCanceled. The unfinished ISO was deleted.")
         return False
@@ -508,23 +530,26 @@ def show_library(folder: Path, settings: dict, check: bool = False, assume_yes: 
             if not tool_allowed(settings, assume_yes):
                 return False
             get_tool()
-        for number, game in enumerate(games, 1):
-            print(f"\n[{number}/{len(games)}] {game.title}")
-            try:
-                job = library.verify if verify else library.check
-                job(game, print_progress, Event(), settings["online"])
-            except DumpError as error:
-                print(f"\nERROR: {error}")
-                good = False
-            except (KeyboardInterrupt, Cancelled):
-                print("\nCanceled.")
-                good = False
-                break
+        with working():
+            for number, game in enumerate(games, 1):
+                print(f"\n[{number}/{len(games)}] {game.title}")
+                try:
+                    job = library.verify if verify else library.check
+                    job(game, print_progress, Event(), settings["online"])
+                except DumpError as error:
+                    print(f"\nERROR: {error}")
+                    good = False
+                except (KeyboardInterrupt, Cancelled):
+                    print("\nCanceled.")
+                    good = False
+                    break
+        library.find_missing(every)
     print()
     for game in games:
         text, state = game.status
         print(f"  [{MARKS[state]}] {game.title} [{game.header.game_id}]  {game.kind}  "
-              f"{gigabytes(game.size)}  {text}")
+              f"{gigabytes(game.size)}  {text}"
+              + (f"  {library.missing_text(game)}" if game.missing else ""))
     print(library.summary(games, len(every)))
     return good and (not check or all(game.status[1] == "ok" for game in games))
 
@@ -575,7 +600,8 @@ def get_pictures(system: str, settings: dict, assume_yes: bool = False) -> bool:
         if not assume_yes and not ask_yes_no("Download them? You can stop with Ctrl+C and go on "
                                              "later."):
             return False
-        saved = packs.download(plan, print_progress)
+        with working():
+            saved = packs.download(plan, print_progress)
     except KeyboardInterrupt:
         print("\nStopped. The pictures that arrived stay here.")
         return False
@@ -626,8 +652,9 @@ def ask_filter() -> library.Filter:
     if number := ask_choice("Console", ["Wii", "GameCube"]):
         wanted.system = ("wii", "gc")[number - 1]
     wanted.region = input("Region, such as Europe or USA (empty for all): ").strip()
-    if number := ask_choice("Result", [text for text, _ in library.STATUS.values()]):
-        wanted.status = list(library.STATUS)[number - 1]
+    if number := ask_choice("Result", [*(text for text, _ in library.STATUS.values()),
+                                       "Missing discs"]):
+        wanted.status = [*library.STATUS, "missing"][number - 1]
     return wanted
 
 
@@ -651,8 +678,11 @@ def choose_library(settings: dict) -> None:
     while True:
         print("\n1. Search and filter\n2. Check these games with Redump\n"
               "3. Verify these files: read them again to find damage\n"
-              "4. Details of a game\n5. Find duplicates\n0. Back")
-        choice = ask_number(5)
+              "4. Details of a game\n5. Find duplicates\n"
+              "6. Export several of these games to WBFS or RVZ\n"
+              "7. Rename files to their Redump names\n"
+              f"8. Undo the last renaming ({plural(rename.can_undo(), 'game')})\n0. Back")
+        choice = ask_number(8)
         if choice == 0:
             return
         if choice == 1:
@@ -662,6 +692,15 @@ def choose_library(settings: dict) -> None:
             continue
         if choice == 5:
             show_duplicates(Path(saved))
+            continue
+        if choice == 6:
+            choose_copies([g for g in library.scan(Path(saved)) if wanted.shows(g)], settings)
+            continue
+        if choice == 7:
+            rename_files([g for g in library.scan(Path(saved)) if wanted.shows(g)])
+            continue
+        if choice == 8:
+            undo_renaming()
             continue
         show_library(Path(saved), settings, choice == 2, verify=choice == 3, wanted=wanted)
 
@@ -679,13 +718,8 @@ def export_iso(source: Path, settings: dict, kind: str = "", output: str | None 
     kinds = export.formats_for(source)
     if kind and kind not in kinds:
         raise DumpError("GameCube games can only be exported to RVZ.")
-    if not kind:
-        for number, name in enumerate(kinds, 1):
-            print(f"{number}. {export.FORMATS[name]}")
-        print("0. Back")
-        if not (number := ask_number(len(kinds))):
-            return False
-        kind = kinds[number - 1]
+    if not kind and not (kind := choose_kind(kinds)):
+        return False
     target = Path(output).expanduser() if output else source.parent
     while True:
         if target.suffix.lower() != f".{kind}":
@@ -709,12 +743,14 @@ def export_iso(source: Path, settings: dict, kind: str = "", output: str | None 
         return False
     get_tool()
     try:
-        result = run(dump, dump.folder, print_progress, online=settings["online"])
+        with working():
+            result = run(dump, dump.folder, print_progress, online=settings["online"])
         report(result, True)
         if result.redump.status != "match" and not assume_yes and not ask_yes_no(
                 "Redump does not confirm this ISO. Export it anyway?"):
             return False
-        done = export.export(result, target, print_progress, overwrite=overwrite)
+        with working():
+            done = export.export(result, target, print_progress, overwrite=overwrite)
     except (KeyboardInterrupt, Cancelled):
         print("\nCanceled. The unfinished copy was deleted.")
         return False
@@ -722,6 +758,132 @@ def export_iso(source: Path, settings: dict, kind: str = "", output: str | None 
     print(f"[OK] The copy holds the same game: {gigabytes(done.size)} instead of "
           f"{gigabytes(done.iso_size)}.")
     return True
+
+
+def choose_kind(kinds: list[str]) -> str:
+    """One of the formats, or nothing to go back."""
+    for number, name in enumerate(kinds, 1):
+        print(f"{number}. {export.FORMATS[name]}")
+    print("0. Back")
+    number = ask_number(len(kinds))
+    return kinds[number - 1] if number else ""
+
+
+def choose_copies(games: list[library.Game], settings: dict) -> None:
+    isos = [game for game in games if game.kind == "ISO"]
+    if not isos:
+        print("There are no ISOs here.")
+        return
+    for number, game in enumerate(isos, 1):
+        print(f"{number}. {game.title} [{game.header.game_id}]  {gigabytes(game.size)}  "
+              f"{game.status[0]}")
+    print("0. Back")
+    if not (numbers := ask_numbers(len(isos))) or not (kind := choose_kind(list(export.FORMATS))):
+        return
+    folder = None
+    if not ask_yes_no("Save each copy beside its ISO?"):
+        if not (folder := ask_path("Folder for the copies")):
+            return
+    export_games([isos[n - 1] for n in numbers], kind, folder, settings)
+
+
+def export_games(games: list[library.Game], kind: str, folder: Path | None, settings: dict,
+                 assume_yes: bool = False) -> bool:
+    """Export many ISOs. True if there is a copy of each in the end."""
+    jobs = copies.plan(games, kind, folder)
+    print()
+    for job in jobs:
+        print(f"  {job.game.title} - {job.outcome or job.target}")
+    waiting = [job for job in jobs if job.outcome is None]
+    if waiting:
+        text, enough = copies.space(waiting)
+        print(text + ("" if enough else " This may be too little."))
+        if not assume_yes and not ask_yes_no(f"Export {plural(len(waiting), 'game')}?"):
+            return False
+        if not tool_allowed(settings, assume_yes):
+            return False
+        get_tool()
+
+        def started(job: copies.Copy) -> None:
+            print(f"\n[{waiting.index(job) + 1}/{len(waiting)}] {job.game.title}")
+        with working():
+            copies.run_all(waiting, print_progress, Event(), settings["online"], started,
+                           lambda job: print(f"\n{copies.status(job)[0]}"))
+    print(f"\nSummary: {copies.summary(jobs)}")
+    for job in jobs:
+        text, state = copies.status(job)
+        print(f"  [{MARKS[state]}] {job.game.title} - {text}")
+    return all(isinstance(job.outcome, (export.Export, copies.LeftOut)) for job in jobs)
+
+
+############
+# Renaming #
+############
+
+def rename_files(games: list[library.Game], assume_yes: bool = False,
+                 full: bool | None = None) -> bool:
+    """Show the old and new names, then rename. True if nothing is left to do."""
+    if full is None:
+        print("1. Simple names, such as Super Mario Galaxy 2\n"
+              "2. Full names, such as Super Mario Galaxy 2 (Europe) (En,Fr,De,Es,It)\n0. Back")
+        if not (number := ask_number(2)):
+            return False
+        full = number == 2
+    changes = rename.plan(games, full)
+    unknown = rename.unknown(games)
+    if unknown:
+        print(f"{plural(unknown, 'game')} not checked yet. Check with Redump first to rename "
+              "them too.")
+    if not changes:
+        print("Every file that matches Redump already has its name.")
+        return not unknown
+    print()
+    for change in changes:
+        note = f"  ({change.problem})" if change.problem else ""
+        print(f"  {change.game.path.name}\n    -> {change.new.name}{note}")
+    possible = [change for change in changes if not change.problem]
+    if not possible or not assume_yes and not ask_yes_no(
+            f"Rename {plural(len(possible), 'game')}?"):
+        return False
+    done, failed = rename.apply(possible)
+    print(f"{plural(len(done), 'game')} renamed. You can undo this.")
+    for line in failed:
+        print(f"Not renamed: {line}")
+    return not failed and len(possible) == len(changes)
+
+
+def undo_renaming() -> bool:
+    done, failed = rename.undo()
+    print(f"{plural(len(done), 'game')} with the old name again.")
+    for line in failed:
+        print(f"Not renamed: {line}")
+    return not failed
+
+
+############################
+# Any file, without a menu #
+############################
+
+def open_any(paths: list[Path], settings: dict, assume_yes: bool = False) -> bool:
+    """Merge dumps, check finished games, or restore one compressed game."""
+    for path in paths:
+        if not path.exists():
+            raise DumpError(f"File or folder not found: {path}")
+    found = dropped.look(paths)
+    if found.to_restore:
+        return restore_iso(found.to_restore.path, settings, assume_yes=assume_yes)
+    if found.folder:
+        show_library(found.folder, settings)
+        if not assume_yes and not ask_yes_no("Check these games with Redump?"):
+            return True
+        return show_library(found.folder, settings, True, assume_yes)
+    if any(game.needs_tool for game in found.games) and not tool_allowed(settings, assume_yes):
+        return False
+    dumps = found.dumps
+    if len(dumps) > 1 and not assume_yes:
+        dumps = choose_from(dumps)
+    dumps = dumps + [game.as_dump() for game in found.games]
+    return bool(dumps) and process(dumps, settings, assume_yes=assume_yes)
 
 
 #########################
@@ -771,8 +933,9 @@ def convert(source: Path, settings: dict, name: str = "", output: str | None = N
         if not (overwrite := ask_yes_no(f"{target.name} already exists. Replace it?")):
             return False
     try:
-        done = region.convert(source, code, target, print_progress, overwrite=overwrite,
-                              online=settings["online"])
+        with working():
+            done = region.convert(source, code, target, print_progress, overwrite=overwrite,
+                                  online=settings["online"])
     except (KeyboardInterrupt, Cancelled):
         print("\nCanceled. The unfinished copy was deleted.")
         return False
@@ -804,12 +967,16 @@ def choose_dump(settings: dict) -> None:
         print("No CleanRip dumps found there.")
         return
     settings["last_folder"] = str(folder)
+    if chosen := choose_from(dumps):
+        process(chosen, settings)
+
+
+def choose_from(dumps: list[Dump]) -> list[Dump]:
     print()
     for number, dump in enumerate(dumps, 1):
         print(f"{number}. {dump.title} [{dump.header.game_id}] - {gigabytes(dump.size)}")
     print("0. Back")
-    if numbers := ask_numbers(len(dumps)):
-        process([dumps[n - 1] for n in numbers], settings)
+    return [dumps[n - 1] for n in ask_numbers(len(dumps))]
 
 
 def find_isos(paths: list[Path]) -> list[Dump]:
@@ -857,9 +1024,11 @@ def menu(settings: dict) -> int:
               f"13. Keep the Redump results after the program closes: "
               f"{'on' if settings['keep_results'] else 'off'} ({file_size(records.size())})\n"
               f"14. Download all the covers and discs of GameTDB\n"
+              f"15. Open any file or folder: merge, check, or restore what is there\n"
+              f"16. Make a sound when a long job ends: {'on' if settings['notify'] else 'off'}\n"
               f"0. Exit")
         try:
-            choice = ask_number(14)
+            choice = ask_number(16)
             if choice == 0:
                 return 0
             if choice == 1:
@@ -895,6 +1064,11 @@ def menu(settings: dict) -> int:
                 print("1. Wii\n2. GameCube\n0. Back")
                 if number := ask_number(2):
                     get_pictures(("wii", "gc")[number - 1], settings)
+            elif choice == 15:
+                if path := ask_path("File or folder"):
+                    open_any([path], settings)
+            elif choice == 16:
+                settings["notify"] = not settings["notify"]
             else:
                 records.keep_results(not settings["keep_results"])
                 settings["keep_results"] = not settings["keep_results"]
@@ -930,8 +1104,8 @@ def main(argv: list[str]) -> int:
                        help="delete the .part files if the ISO matches dumpinfo and Redump")
     check = commands.add_parser("check", help="check finished ISOs with Redump")
     check.add_argument("path", type=Path, nargs="+", help="ISO files, or folders of ISOs")
-    smaller = commands.add_parser("export", help="check an ISO, then write a smaller copy")
-    smaller.add_argument("iso", type=Path)
+    smaller = commands.add_parser("export", help="check ISOs, then write smaller copies")
+    smaller.add_argument("iso", type=Path, help="an ISO, or a folder to export all its ISOs")
     smaller.add_argument("format", choices=list(export.FORMATS), type=str.lower)
     smaller.add_argument("-o", "--output", help="folder or file for the copy")
     change = commands.add_parser("region", help="write a copy of an ISO with another region")
@@ -957,6 +1131,14 @@ def main(argv: list[str]) -> int:
     games.add_argument("--region", default="", help="such as Europe or USA")
     games.add_argument("--result", choices=list(RESULTS), default="", type=str.lower)
     games.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
+    names = commands.add_parser("rename", help="give files the names that Redump has for them")
+    names.add_argument("folder", type=Path, nargs="?")
+    names.add_argument("--full", action="store_true", help="with region and languages")
+    names.add_argument("--undo", action="store_true", help="take the last renaming back")
+    names.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
+    anything = commands.add_parser("open", help="merge, check, or restore what is there")
+    anything.add_argument("path", type=Path, nargs="+")
+    anything.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
     about = commands.add_parser("details", help="show year, developer, genre, players, and story")
     about.add_argument("file", type=Path)
     about.add_argument("-y", "--yes", action="store_true", help="do not ask to download them")
@@ -977,7 +1159,7 @@ def main(argv: list[str]) -> int:
         command.add_argument("-y", "--yes", action="store_true", help="do not ask to confirm")
         command.add_argument("--overwrite", action="store_true", help="with -y, replace the file")
     for command in (merge, check, smaller, change, whole, games, damage, fix, back,
-                    about, every):
+                    about, every, anything):
         command.add_argument("--offline", action="store_true", help="do not use the internet")
     args = parser.parse_args(argv)
     settings = config.load()
@@ -991,7 +1173,15 @@ def main(argv: list[str]) -> int:
                 show(dump)
             print(f"\n{plural(len(dumps), 'dump')} found.")
             return 0
+        if args.command == "rename":
+            if args.undo:
+                return 0 if undo_renaming() else 1
+            if not args.folder:
+                raise DumpError("Choose the folder with your games.")
+            return 0 if rename_files(library.scan(args.folder), args.yes, args.full) else 1
         settings["online"] = settings["online"] and not args.offline
+        if args.command == "open":
+            return 0 if open_any(args.path, settings, args.yes) else 1
         if args.command == "check":
             return 0 if process(find_isos(args.path), settings, assume_yes=True) else 1
         if args.command == "import":
@@ -1018,6 +1208,12 @@ def main(argv: list[str]) -> int:
         if args.command == "diagnose":
             return 0 if find_damage(find_dump(args.path), settings, args.output,
                                     args.yes) else 1
+        if args.command == "export" and args.iso.is_dir():
+            isos = [game for game in library.scan(args.iso) if game.kind == "ISO"]
+            if not isos:
+                raise DumpError("No ISO files found there.")
+            return 0 if export_games(isos, args.format, Path(args.output).expanduser()
+                                     if args.output else None, settings, args.yes) else 1
         if args.command == "export":
             return 0 if export_iso(args.iso, settings, args.format, args.output, args.yes,
                                    args.yes and args.overwrite) else 1

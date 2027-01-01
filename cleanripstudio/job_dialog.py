@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
-from . import export
+from . import awake, export
 from .merge import Cancelled
 from .widgets import Dialog, ProgressBar
 
 LABELS = {"download": "Downloading nodtool", "decrypt": "Decrypting", "diagnose": "Examining",
-          "verify": "Reading", "redump": "Checking Redump", "compare": "Comparing the dumps",
+          "verify": "Reading", "recheck": "Verifying", "redump": "Checking Redump", "compare": "Comparing the dumps",
           "merge": "Writing", "restore": "Restoring",
           "details": "Downloading details", "export": "Exporting",
           "packs": "Reading the lists", "pictures": "Downloading pictures"}
@@ -119,12 +120,14 @@ class JobDialog(Dialog):
             self.start()
 
     def launch(self, work: Callable[[threading.Event], object]) -> None:
-        cancel = self.cancel = threading.Event()
+        cancel, self.since = threading.Event(), time.monotonic()
+        self.cancel = cancel
         self.refresh()
 
         def run() -> None:
             try:
-                outcome = work(cancel)
+                with awake.keep():
+                    outcome = work(cancel)
             except Exception as error:  # shown to the user in on_done
                 outcome = error
             self.ended.emit(outcome)
@@ -145,6 +148,9 @@ class JobDialog(Dialog):
                                 else "Failed" if failed else "Done")
         self.refresh()
         self.on_done(outcome)
+        keeper = self.keeper()
+        if keeper is not None and not isinstance(outcome, Cancelled):
+            keeper.job_ended(self.windowTitle(), self.progress.format() or "Done", self.since)
         self.changed.emit()
         if self.closing:
             self.close()

@@ -11,7 +11,7 @@ from . import export, records
 from .dump import (DiscHeader, Dump, DumpError, _folders, _is_id_name, gigabytes, part_number, plural,
                    read_header)
 from .merge import HashMismatch, Progress, Result, file_stamp, hash_file
-from .online import RedumpResult, check_redump
+from .online import RedumpResult, check_redump, saved_names
 
 #######################
 # Formats and results #
@@ -35,6 +35,7 @@ class Game:
     stamp: tuple[int, int]
     size: int  # with the other files of a split WBFS
     record: records.Record | None = None
+    missing: tuple[int, ...] = ()  # the other discs that are not in the folder
 
     @property
     def title(self) -> str:
@@ -154,7 +155,50 @@ def scan(root: Path) -> list[Game]:
                     found.append(game)
             except OSError:
                 continue  # a file that cannot be read does not hide the others
+    find_missing(found)
     return sorted(found, key=lambda game: (game.title.lower(), game.kind))
+
+
+#################
+# Missing discs #
+#################
+
+def _disc(name: str) -> tuple[str, int]:
+    """'Game (Europe) (Disc 2)' -> 'Game (Europe)' and 2. 0 if it has only one disc."""
+    match = re.match(r"(.+?) \(Disc (\d+)\)", name)
+    return (match[1], int(match[2])) if match else (name, 0)
+
+
+def find_missing(games: list[Game]) -> None:
+    """Redump knows how many discs a game has. Without it, disc 2 still needs disc 1.
+
+    All the discs of a game have the same ID.
+    """
+    here: dict[tuple, set[int]] = {}
+    for game in games:
+        here.setdefault((game.header.system, game.header.game_id), set()).add(
+            game.header.disc_number)
+    names = {system: saved_names(system, games[0].path.parent)
+             for system in {game.header.system for game in games}}
+    discs: dict[tuple, set[int]] = {}
+    for system, known in names.items():
+        for name in known.values():
+            title, number = _disc(name)
+            if number:
+                discs.setdefault((system, title), set()).add(number)
+    for game in games:
+        system, number = game.header.system, game.header.disc_number
+        sha1 = game.record.hashes.get("sha1", "") if game.record else ""
+        needed = discs.get((system, _disc(names[system].get(sha1, ""))[0]), set(range(1, number)))
+        game.missing = tuple(sorted(needed - here[system, game.header.game_id]))
+
+
+def missing_text(game: Game) -> str:
+    """'Disc 2 Missing', or nothing."""
+    if not game.missing:
+        return ""
+    return (f"{'Disc' if len(game.missing) == 1 else 'Discs'} "
+            f"{', '.join(map(str, game.missing))} Missing")
 
 
 #############
@@ -167,7 +211,7 @@ class Filter:
     text: str = ""  # words of the title, the file name or the ID
     system: str = ""  # "wii" or "gc"
     region: str = ""
-    status: str = ""  # a key of STATUS
+    status: str = ""  # a key of STATUS, or "missing" for games without all their discs
 
     def shows(self, game: Game) -> bool:
         names = f"{game.title} {game.path.name} {game.header.game_id}".casefold()
@@ -175,7 +219,8 @@ class Filter:
         return (all(word in names for word in self.text.casefold().split())
                 and self.system in ("", game.header.system)
                 and self.region.casefold() in ("", game.header.region.casefold())
-                and self.status in ("", status))
+                and (self.status in ("", status) or self.status == "missing" and bool(
+                    game.missing)))
 
 
 ##########################
@@ -247,4 +292,7 @@ def summary(games: list[Game], total: int = 0) -> str:
         count = f"{len(games)} of {plural(total, 'game')}"
     text = f"{count}  ·  {gigabytes(size)}  ·  {good} in Redump"
     damaged = sum(game.damaged for game in games)
-    return f"{text}  ·  {damaged} damaged" if damaged else text
+    if damaged:
+        text += f"  ·  {damaged} damaged"
+    missing = len({(game.header.system, game.header.game_id) for game in games if game.missing})
+    return f"{text}  ·  {missing} with missing discs" if missing else text

@@ -65,6 +65,11 @@ it shows where, and it can combine two damaged dumps into a good one. It works o
 | **Work in the background** | close the window of a long job and it goes on. The top of the main window shows its progress. |
 | **Check ISOs** | looks up ISOs you already have in Redump without changing them |
 | **Export** | writes a smaller copy: WBFS for USB loaders or RVZ for Dolphin. The ISO stays as it is. |
+| **Export many games** | writes WBFS or RVZ copies of many ISOs in one go and shows the space they need first |
+| **Rename files** | gives your files the names of Redump. You see every new name first and can undo it. |
+| **Missing discs** | tells you if a disc of a game with more than one is not in your folder |
+| **Drag and drop** | drag files onto the main window, and the program merges, checks, or restores them |
+| **Long jobs** | the computer stays awake, and a message tells you when the job ends |
 | **Restore ISO** | turns an RVZ, WBFS, WIA, or CISO file back into an ISO and looks it up in Redump |
 | **Convert region** | writes a copy with a different region lock. The language and the game do not change. |
 
