@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
-from .art import LogoView, downloads
+from .art import LogoView
 from .background import Background
 from .batch import AlreadyThere, Job, copy_status, merged, plan, run_all, status, summary
 from .copies_dialog import CopiesDialog
@@ -354,13 +354,6 @@ class Window(QMainWindow):
 
         # The game that is worked on, and the ones with a problem.
         self.covers = SmallCovers(self, RECENT_COVER)
-        self.covers.drawn.connect(lambda: self.centralWidget().update())
-        # Covers can arrive one after another, so this waits a little for more of them.
-        self.covers_timer = QTimer(self)
-        self.covers_timer.setSingleShot(True)
-        self.covers_timer.setInterval(300)
-        self.covers_timer.timeout.connect(self.load_covers)
-        downloads.finished.connect(self.covers_timer.start)
         self.game = GameCard(self.covers, str(IMAGES / "logo.png"))
         self.game.chosen.connect(lambda game: self.show_new(game.dump))
         self.game.start_button.clicked.connect(lambda: self.start_ready())
@@ -661,7 +654,7 @@ class Window(QMainWindow):
 
     def load_covers(self) -> None:
         """Read the saved covers that are not here yet."""
-        self.covers.load([header for header in self.headers() if header.game_id])
+        self.covers.load(self.headers(), self.settings["online"])
 
     def headers(self) -> list[DiscHeader]:
         """The games whose small covers are on the page."""
@@ -676,7 +669,7 @@ class Window(QMainWindow):
         self.covers.forget_deleted(self.headers())
         row = self.game.ready_covers
         row.covers.forget_deleted(row.games)
-        row.show_games(row.games)
+        row.show_games(row.games, self.settings["online"])
         self.centralWidget().update()
         self.load_covers()
 
@@ -757,9 +750,9 @@ class Window(QMainWindow):
         self.recent_games.setVisible(bool(last))
         for n, button in enumerate(self.recent):
             button.show_game(last[n] if n < len(last) else None)
-            button.setEnabled(not busy)
+            button.lock(busy)
         for _, button, _ in self.attention.rows:
-            button.setEnabled(not busy)
+            button.lock(busy)
         for widget in (*self.start_actions, *self.activities[:3]):
             widget.setEnabled(not busy and not self.scanning)
         self.show_notices()
@@ -788,7 +781,7 @@ class Window(QMainWindow):
         card.show_ready([Finished(dump, None) for dump in listed])
         newest = sorted(self.games, key=lambda game: -game.stamp[1])
         card.ready_covers.show_games([] if listed or self.scanning else
-                                     [game.header for game in newest])
+                                     [game.header for game in newest], self.settings["online"])
         if self.scanning:
             title, note = "Looking for Dumps…", ""
         elif not folder:

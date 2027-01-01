@@ -217,6 +217,7 @@ class Wall(QListWidget):
                     or (game_id, "cover") in downloads.active):
                 continue
             downloads.active.add((game_id, "cover"))
+            downloads.started.emit(game_id, "cover")
             self.asked.add(game_id)
             self.set_state(game_id, "loading")
             self.total += 1
@@ -277,8 +278,9 @@ class Wall(QListWidget):
             self.queue.clear()
         self.total -= len(waiting)
         for game_id in waiting:
-            self.asked.discard(game_id)
             downloads.active.discard((game_id, "cover"))
+            downloads.finished.emit(game_id, "cover")  # for the other windows
+            self.asked.discard(game_id)
             self.set_state(game_id, "" if game_id in self.pictures else "offer")
             self.changed.emit(game_id)
         self.counted.emit()

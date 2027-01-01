@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from cleanripstudio import cli, config, dump, library, online, packs, records
+from cleanripstudio.art import downloads
 from cleanripstudio.dump import DumpError
 from cleanripstudio.merge import Cancelled
 from test_collection import gametdb, open_library  # noqa: F401
@@ -50,7 +51,7 @@ def test_a_download_goes_on_when_another_game_is_shown(window, two_games):  # no
     assert (art.cover.state, art.disc.state) == ("loading", "loading")
     second()
     gate.release(2)
-    settle(window, lambda: not window.gui.downloads.active)
+    settle(window, lambda: not downloads.active)
     assert (art.cover.state, art.disc.state) == ("offer", "offer")
     first()
     assert (art.cover.state, art.disc.state) == ("ready", "ready")

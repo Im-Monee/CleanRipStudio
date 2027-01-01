@@ -239,6 +239,22 @@ def draw_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active:
                    "No disc art" if disc else "No cover found")
 
 
+def draw_small_empty(p: QPainter, rect: QRectF, palette: QPalette, state: str, active: bool,
+                     time: float) -> None:
+    """The same for a small cover, without words."""
+    text = palette.color(QPalette.ColorRole.WindowText)
+    area, shape = rect.adjusted(2, 1.5, -2, -1.5), QPainterPath()
+    shape.addRoundedRect(area, 5, 5)
+    p.fillPath(shape, _alpha(text, 0.07))
+    p.setPen(QPen(_alpha(text, 0.16), 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(shape)
+    if state == "loading":
+        _draw_loading(p, area, shape, palette, time, False, small=True)
+    elif state == "offer":
+        _draw_arrow(p, area.center(), min(area.width() * 0.32, 22), active)
+
+
 def _draw_arrow(p: QPainter, center: QPointF, radius: float, active: bool,
                 solid: float = 0) -> None:
     """solid is for an arrow on a picture, which needs a background."""
@@ -272,7 +288,7 @@ def _draw_offer(p: QPainter, rect: QRectF, palette: QPalette, active: bool, disc
 
 
 def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPalette, time: float,
-                  disc: bool) -> None:
+                  disc: bool, small: bool = False) -> None:
     text = palette.color(QPalette.ColorRole.WindowText)
     if disc:
         # A comet running around the edge of a spinning disc.
@@ -309,14 +325,18 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
     p.save()
     p.setClipPath(shape)
     x = area.left() + (time * 0.55 % 1 * 2.4 - 0.7) * area.width()
-    band = QLinearGradient(x - 70, area.top(), x + 70, area.top() + 60)
+    half = min(70, area.width() * 0.6)
+    band = QLinearGradient(x - half, area.top(), x + half, area.top() + half * 0.85)
     band.setColorAt(0, _alpha(text, 0))
     band.setColorAt(0.5, _alpha(text, 0.13))
     band.setColorAt(1, _alpha(text, 0))
     p.fillRect(area, band)
     p.restore()
 
-    track = QRectF(area.left() + 24, area.center().y() - 3, area.width() - 48, 6)
+    side = area.width() * 0.16 if small else 24
+    thick = 4 if small else 6
+    track = QRectF(area.left() + side, area.center().y() - thick / 2,
+                   area.width() - 2 * side, thick)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(_alpha(text, 0.12))
     p.drawRoundedRect(track, 3, 3)
@@ -336,6 +356,8 @@ def _draw_loading(p: QPainter, area: QRectF, shape: QPainterPath, palette: QPale
         p.setOpacity(opacity)
         p.fillPath(limit.intersected(light), beam)
     p.setOpacity(1)
+    if small:
+        return
     p.setPen(palette.color(QPalette.ColorRole.PlaceholderText))
     p.drawText(area.adjusted(0, area.height() / 2 + 14, 0, 0),
                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "Loading cover")
@@ -464,6 +486,7 @@ class Downloads(QObject):
 
     arrived = Signal(str, str, str)  # game ID, "cover" or "disc", "ready", "missing" or "offer"
     finished = Signal(str, str)  # the same, after active and missing are up to date
+    started = Signal(str, str)
 
     def __init__(self):
         super().__init__()
@@ -476,6 +499,23 @@ class Downloads(QObject):
         if state == "missing":
             self.missing.add((game_id, slot))
         self.finished.emit(game_id, slot)
+
+    def start(self, header: DiscHeader, slot: str, kinds: tuple[str, ...]) -> None:
+        """Download one picture in a thread."""
+        self.active.add((header.game_id, slot))
+        self.started.emit(header.game_id, slot)
+
+        def work() -> None:
+            try:
+                find_art(header, kinds, strict=True)
+                state = "ready" if saved_kind(header, kinds) not in ("", "front") else "missing"
+            except OSError:
+                state = "offer"  # the internet failed, so it can be tried again
+            try:
+                self.arrived.emit(header.game_id, slot, state)
+            except RuntimeError:
+                pass  # the program was closed
+        threading.Thread(target=work, daemon=True).start()
 
 
 downloads = Downloads()
@@ -497,7 +537,8 @@ class GameArt(QWidget):
             row.addWidget(view)
             view.clicked.connect(lambda slot=slot: self.download(slot))
         self.setFixedHeight(cover[1])
-        downloads.finished.connect(self.on_finished)
+        downloads.started.connect(self.on_change)
+        downloads.finished.connect(self.on_change)
 
     def show_game(self, header: DiscHeader, online: bool) -> None:
         """Show the saved pictures. The others can be downloaded, if the internet is allowed."""
@@ -535,22 +576,8 @@ class GameArt(QWidget):
 
     def download(self, slot: str) -> None:
         """Goes on if another game is shown."""
-        header, kinds = self.header, self.slots[slot][1]
-        downloads.active.add((header.game_id, slot))
-        self.show_saved(slot)
+        downloads.start(self.header, slot, self.slots[slot][1])
 
-        def work() -> None:
-            try:
-                find_art(header, kinds, strict=True)
-                state = "ready" if saved_kind(header, kinds) not in ("", "front") else "missing"
-            except OSError:
-                state = "offer"  # the internet failed, so it can be tried again
-            try:
-                downloads.arrived.emit(header.game_id, slot, state)
-            except RuntimeError:
-                pass  # the program was closed
-        threading.Thread(target=work, daemon=True).start()
-
-    def on_finished(self, game_id: str, slot: str) -> None:
+    def on_change(self, game_id: str, slot: str) -> None:
         if game_id == self.header.game_id:
             self.show_saved(slot)

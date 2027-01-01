@@ -1,10 +1,11 @@
 """The main window: the folder, the game in the card, the problems, and the last games."""
 
 import os
+import threading
 
 import pytest
 
-from cleanripstudio import dump, library, merge, online, records
+from cleanripstudio import art, dump, home, library, merge, online, records
 from test_collection import remember
 from test_core import disc_image, isolated, make, sizes  # noqa: F401  (fixtures)
 from test_gui import LONG, clipped, settle
@@ -106,7 +107,7 @@ def test_the_start_button_merges_and_checks_what_is_new(tmp_path, window, folder
     assert window.game.start_button.text() == "Merge and Check All"
     window.game.start_button.click()
     assert window.game.heading.text() == "In Progress"
-    assert not window.recent[0].isEnabled()  # the card stays on the game that runs
+    assert window.recent[0].locked  # the card stays on the game that runs
     wait(window)
     until(window, lambda: not window.listing)
     assert window.new_dumps == [] and (folder / "d/X.iso").is_file()
@@ -205,3 +206,116 @@ def test_the_result_of_a_library_check_is_in_the_last_games(tmp_path, window, si
     game.record = records.Record({"sha1": "0"}, "match", "Known")
     window.on_checked(game)
     assert window.recent[0].accessibleName() == "a: In Redump"
+
+
+def click(window, widget, place):  # noqa: F811
+    """A real click of the mouse, after the mouse moved there."""
+    from PySide6.QtTest import QTest
+    point = place.center()
+    QTest.mouseMove(widget, widget.rect().bottomRight())
+    QTest.mouseMove(widget, point)
+    window.app.processEvents()
+    assert widget.toolTip() == home.GET_COVER
+    QTest.mouseClick(widget, window.gui.Qt.MouseButton.LeftButton, pos=point)
+
+
+@pytest.fixture
+def no_covers(window, folder, monkeypatch):  # noqa: F811
+    """No cover is saved. The site has them, unless `none` is set, and waits for `go`."""
+    from PySide6.QtCore import QBuffer
+    from PySide6.QtGui import QImage
+    picture, png = QImage(160, 224, QImage.Format.Format_RGB32), QBuffer()
+    picture.fill(0x3366aa)
+    picture.save(png, "PNG")
+    go, asked = threading.Event(), []
+    saved = {}
+
+    def find(header, kinds, online=True, strict=False):
+        if online and header.game_id not in saved:
+            asked.append(header.game_id)
+            assert go.wait(10)
+            if window.fail:
+                raise OSError("no internet")
+            if not window.none:
+                saved[header.game_id] = png.data().data()
+        return saved.get(header.game_id, b"")
+    for module in (home, art):
+        monkeypatch.setattr(module, "find_art", find)
+        monkeypatch.setattr(module, "saved_kind", lambda header, kinds: (
+            "coverfullHQ" if header.game_id in saved else ""))
+    monkeypatch.setattr(art.downloads, "active", set())
+    monkeypatch.setattr(art.downloads, "missing", set())
+    window.fail, window.none, window.go, window.asked = False, False, go, asked
+    window.settings["online"] = True
+    window.covers.icons.clear()
+    window.show_home()
+    return window
+
+
+def test_arrows_on_the_small_covers(no_covers):
+    window = no_covers
+    states, offers = window.covers.states, window.covers.offers
+    button = window.recent[0]
+    game_id = button.game.dump.header.game_id
+    until(window, lambda: offers(game_id))
+    assert window.asked == []  # nothing without a click
+    click(window, button, button.cover_place())
+    assert states[game_id] == "loading" and window.covers.timer.isActive()
+    assert window.shown is None  # the click did not open the game
+    assert not button.grab().isNull() and not window.attention.rows[0][1].grab().isNull()
+    window.go.set()
+    until(window, lambda: game_id in window.covers.icons)
+    assert window.asked == [game_id] and not window.covers.timer.isActive()
+    button.click()
+    assert window.shown.title == button.game.dump.title
+
+
+def test_arrow_of_a_cover_that_fails_or_is_missing(no_covers):
+    window = no_covers
+    button = window.attention.rows[0][1]
+    game_id = button.game.dump.header.game_id
+    window.fail = window.none = True
+    window.go.set()
+    until(window, lambda: window.covers.offers(game_id))
+    for state in ("offer", "missing"):
+        click(window, button, button.cover_place())
+        until(window, lambda state=state: window.covers.states[game_id] == state)
+        window.fail = False
+    assert window.asked == [game_id, game_id]
+    window.settings["online"] = False  # no arrows without internet
+    window.show_home()
+    until(window, lambda: set(window.covers.states.values()) == {"missing"})
+
+
+def test_covers_can_be_downloaded_during_a_job(no_covers):
+    window = no_covers
+    window.go.set()
+    button = window.recent[0]
+    game_id = button.game.dump.header.game_id
+    until(window, lambda: window.covers.offers(game_id))
+    window.cancel = threading.Event()
+    window.show_home()
+    click(window, button, button.cover_place())
+    until(window, lambda: game_id in window.covers.icons)
+    from PySide6.QtTest import QTest
+    QTest.mouseClick(button, window.gui.Qt.MouseButton.LeftButton)
+    assert window.shown is None
+    window.cancel = None
+
+
+def test_arrows_on_the_row_of_covers(no_covers, folder):  # noqa: F811
+    window = no_covers
+    for game in library.scan(folder):
+        remember(game, "a")
+    window.load_games()
+    until(window, lambda: not window.listing)
+    row = window.game.ready_covers
+    settle(window.app)
+    game_id = row.games[1].game_id
+    until(window, lambda: row.covers.offers(game_id))
+    click(window, row, row.places()[1])
+    assert row.covers.states[game_id] == "loading" and not row.grab().isNull()
+    assert window.covers.states[game_id] == "loading"  # the same game in the other lists
+    window.go.set()
+    until(window, lambda: game_id in row.covers.icons and game_id in window.covers.icons)
+    assert window.asked == [game_id]

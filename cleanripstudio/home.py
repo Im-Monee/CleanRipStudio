@@ -5,15 +5,16 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt,
+                            QTimer, Signal)
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen,
                            QPixmap)
-from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
-                               QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate,
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
+                               QPushButton, QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from . import batch, themes
-from .art import GameArt, LogoView
+from .art import GameArt, LogoView, downloads, draw_small_empty
 from .dump import DiscHeader, Dump, plural
 from .merge import HashMismatch, Result
 from .online import COVER_KINDS, find_art, saved_kind
@@ -25,6 +26,7 @@ SMALL_COVER = QSize(26, 36)  # in a list
 ROW = 46  # the height of a row with such a cover
 ATTENTION_COVER, RECENT_COVER = QSize(37, 52), QSize(52, 72)
 ROW_COVER = QSize(110, 153)  # when every game is checked
+GET_COVER = "Download the cover from GameTDB"
 COVER = (160, 224)  # of the game in the card
 RECENT = 5  # games at the bottom
 
@@ -155,14 +157,25 @@ class Badge(QStyledItemDelegate):
 ################
 
 class SmallCovers(QObject):
-    """The saved covers of some games, drawn in a thread. Nothing is downloaded."""
+    """The saved covers of some games, drawn in a thread. The others can be downloaded."""
 
-    drawn = Signal(str, QImage)  # game ID
+    drawn = Signal(str, QImage)  # game ID; an empty picture if there is no saved cover
+    changed = Signal(str)  # game ID: it has to be painted again
 
     def __init__(self, parent: QWidget, size: QSize = SMALL_COVER):
         super().__init__(parent)
         self.size = size
         self.icons: dict[str, QIcon] = {}
+        self.headers: dict[str, DiscHeader] = {}
+        self.states: dict[str, str] = {}  # without a picture: "offer", "loading" or "missing"
+        self.online = False
+        self.clock = QElapsedTimer()
+        self.clock.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(30)
+        self.timer.timeout.connect(self.tick)
+        downloads.started.connect(self.on_started)
+        downloads.finished.connect(self.on_finished)
         self.turn = 0  # a newer one stops the thread
         self.drawn.connect(self.on_drawn)
         blank = QPixmap(size * 3)
@@ -179,11 +192,25 @@ class SmallCovers(QObject):
     def icon(self, game_id: str) -> QIcon:
         return self.icons.get(game_id, self.blank)
 
-    def load(self, headers: list[DiscHeader]) -> None:
+    def draw(self, p: QPainter, place: QRect, game_id: str, active: bool) -> None:
+        """active lights up the arrow."""
+        if game_id in self.icons:
+            self.icons[game_id].paint(p, place)
+        else:
+            draw_small_empty(p, QRectF(place), QApplication.palette(),
+                             self.states.get(game_id, ""), active, self.clock.elapsed() / 1000)
+
+    def load(self, headers: list[DiscHeader], online: bool = False) -> None:
+        self.online = online
+        self.headers = {header.game_id: header for header in headers if header.game_id}
+        self.states = {game_id: state for game_id, state in self.states.items()
+                       if game_id in self.headers}
+        if "loading" not in self.states.values():
+            self.timer.stop()
         self.turn += 1
         turn = self.turn
-        wanted = {header.game_id: header for header in headers
-                  if header.game_id and header.game_id not in self.icons}
+        wanted = {game_id: header for game_id, header in self.headers.items()
+                  if game_id not in self.icons}
         if not wanted:
             return
 
@@ -191,10 +218,7 @@ class SmallCovers(QObject):
             for header in wanted.values():
                 if turn != self.turn:
                     return
-                data = find_art(header, COVER_KINDS, False)
-                if not data:
-                    continue
-                image = Wall.case(header, data, 3, self.size)
+                image = Wall.case(header, find_art(header, COVER_KINDS, False), 3, self.size)
                 try:
                     self.drawn.emit(header.game_id, image)
                 except RuntimeError:
@@ -204,6 +228,40 @@ class SmallCovers(QObject):
     def on_drawn(self, game_id: str, image: QImage) -> None:
         if not image.isNull():
             self.icons[game_id] = QIcon(QPixmap.fromImage(image))
+            self.set_state(game_id, "")
+            return
+        key = game_id, "cover"
+        self.set_state(game_id, "loading" if key in downloads.active else
+                       "offer" if self.online and key not in downloads.missing else "missing")
+
+    def set_state(self, game_id: str, state: str) -> None:
+        self.states[game_id] = state
+        if "loading" in self.states.values():
+            self.timer.start()
+        else:
+            self.timer.stop()
+        self.changed.emit(game_id)
+
+    def tick(self) -> None:
+        for game_id, state in self.states.items():
+            if state == "loading":
+                self.changed.emit(game_id)
+
+    def offers(self, game_id: str) -> bool:
+        return game_id not in self.icons and self.states.get(game_id) == "offer"
+
+    def download(self, game_id: str) -> None:
+        if self.offers(game_id):
+            downloads.start(self.headers[game_id], "cover", COVER_KINDS)
+
+    def on_started(self, game_id: str, slot: str) -> None:
+        if slot == "cover" and game_id in self.headers and game_id not in self.icons:
+            self.set_state(game_id, "loading")
+
+    def on_finished(self, game_id: str, slot: str) -> None:
+        if slot == "cover" and game_id in self.headers:
+            self.icons.pop(game_id, None)  # it can be the front of one that is whole now
+            self.load(list(self.headers.values()), self.online)
 
     def forget_deleted(self, headers: list[DiscHeader]) -> None:
         for header in headers:
@@ -254,6 +312,10 @@ class GameButton(QPushButton):
     def __init__(self, covers: SmallCovers, cover: QSize, badge: bool):
         super().__init__()
         self.covers, self.cover, self.badge = covers, cover, badge
+        self.locked = False  # a click does nothing, but the cover can be downloaded
+        self.pressed_arrow = self.on_arrow = False
+        self.setMouseTracking(True)
+        covers.changed.connect(self.on_cover)
         self.game: Finished | None = None
         self.setMinimumSize(cover.width() + 90, cover.height() + 12)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -261,6 +323,65 @@ class GameButton(QPushButton):
 
     def sizeHint(self) -> QSize:
         return QSize(self.cover.width() + 140, self.cover.height() + 12)
+
+    def lock(self, on: bool) -> None:
+        self.locked = on
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus if on else Qt.FocusPolicy.StrongFocus)
+        self.point(False)
+
+    #############
+    # The arrow #
+    #############
+
+    def cover_place(self) -> QRect:
+        return QRect(QPoint(4, (self.height() - self.cover.height()) // 2), self.cover)
+
+    def arrow_at(self, point: QPoint) -> bool:
+        return (self.game is not None and self.cover_place().contains(point)
+                and self.covers.offers(self.game.dump.header.game_id))
+
+    def point(self, on_arrow: bool) -> None:
+        """The mouse is on the arrow, or not."""
+        self.on_arrow = on_arrow
+        self.setCursor(Qt.CursorShape.ArrowCursor if self.locked and not on_arrow
+                       else Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(GET_COVER if on_arrow else self.game.dump.title if self.game else "")
+        self.update()
+
+    def on_cover(self, game_id: str) -> None:
+        if self.game and self.game.dump.header.game_id == game_id:
+            if self.on_arrow and not self.covers.offers(game_id):
+                self.point(False)
+            self.update()
+
+    def hitButton(self, point: QPoint) -> bool:
+        return not self.locked and not self.arrow_at(point) and super().hitButton(point)
+
+    def mousePressEvent(self, event) -> None:
+        self.pressed_arrow = (event.button() == Qt.MouseButton.LeftButton
+                              and self.arrow_at(event.position().toPoint()))
+        if not self.pressed_arrow:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if not self.pressed_arrow:
+            super().mouseReleaseEvent(event)
+        elif self.arrow_at(event.position().toPoint()):
+            self.covers.download(self.game.dump.header.game_id)
+        self.pressed_arrow = False
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        if (now := self.arrow_at(event.position().toPoint())) != self.on_arrow:
+            self.point(now)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.point(False)
+
+    ############
+    # The game #
+    ############
 
     def show_game(self, game: Finished | None) -> None:
         self.game = game
@@ -275,13 +396,11 @@ class GameButton(QPushButton):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.isEnabled() and (self.underMouse() or self.hasFocus()):
+        if not self.locked and (self.underMouse() and not self.on_arrow or self.hasFocus()):
             p.setPen(QPen(themes.color("accent"), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
             p.setBrush(themes.color("chosen"))
             p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-        top = (self.height() - self.cover.height()) // 2
-        self.covers.icon(self.game.dump.header.game_id).paint(
-            p, QRect(4, top, self.cover.width(), self.cover.height()))
+        self.covers.draw(p, self.cover_place(), self.game.dump.header.game_id, self.on_arrow)
         text, state = self.game.words
         left = self.cover.width() + 15
         name = QFont(self.font())
@@ -314,21 +433,56 @@ class Covers(QWidget):
     def __init__(self):
         super().__init__()
         self.covers, self.games = SmallCovers(self, ROW_COVER), []
-        self.covers.drawn.connect(lambda: self.update())
+        self.covers.changed.connect(lambda _: self.update())
+        self.hovered = -1  # the cover with the mouse on its arrow
+        self.setMouseTracking(True)
         self.setFixedHeight(ROW_COVER.height())
 
-    def show_games(self, games: list[DiscHeader]) -> None:
+    def show_games(self, games: list[DiscHeader], online: bool) -> None:
         self.games = games[:self.MOST]
         self.setVisible(bool(games))
-        self.covers.load(self.games)
+        self.covers.load(self.games, online)
+        self.hover(-1)
+
+    def places(self) -> list[QRect]:
+        step = ROW_COVER.width() + 12
+        return [QRect(QPoint(n * step, 0), ROW_COVER)
+                for n in range(min(len(self.games), (self.width() + 12) // step))]
+
+    def arrow_at(self, point: QPoint) -> int:
+        """The cover with an arrow at this point, or -1."""
+        for n, place in enumerate(self.places()):
+            if place.contains(point) and self.covers.offers(self.games[n].game_id):
+                return n
+        return -1
+
+    def hover(self, n: int) -> None:
+        self.hovered = n
+        self.setCursor(Qt.CursorShape.ArrowCursor if n < 0 else Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("" if n < 0 else GET_COVER)
         self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        if (now := self.arrow_at(event.position().toPoint())) != self.hovered:
+            self.hover(now)
+
+    def leaveEvent(self, _event) -> None:
+        self.hover(-1)
+
+    def mousePressEvent(self, event) -> None:
+        event.accept()  # or the release goes to another widget
+
+    def mouseReleaseEvent(self, event) -> None:
+        n = self.arrow_at(event.position().toPoint())
+        if n >= 0 and event.button() == Qt.MouseButton.LeftButton:
+            self.covers.download(self.games[n].game_id)
+            self.hover(-1)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        step = ROW_COVER.width() + 12
-        for n, header in enumerate(self.games[:(self.width() + 12) // step]):
-            self.covers.icon(header.game_id).paint(p, QRect(
-                n * step, 0, ROW_COVER.width(), ROW_COVER.height()))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for n, place in enumerate(self.places()):
+            self.covers.draw(p, place, self.games[n].game_id, n == self.hovered)
 
 
 def divider() -> QWidget:
