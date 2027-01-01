@@ -22,10 +22,12 @@ USER_AGENT = f"{APP}/{__version__}"
 # library_view: "list" or "covers".
 # parallel_covers: how many are downloaded at the same time. 0: all of them.
 # keep_results: the Redump results stay after the program closes.
+# hidden_recent: the files that the user removed from Recently Finished.
 # notify: a message, or a sound on the command line, when a long job ends.
 DEFAULTS = {"theme": "system", "color": "blue", "last_folder": "", "online": True,
             "delete_parts": "ask", "library": "", "library_view": "list",
-            "import_format": "iso", "keep_iso": True, "parallel_covers": 4, "keep_results": False, "notify": True}
+            "import_format": "iso", "keep_iso": True, "parallel_covers": 4, "keep_results": False,
+            "notify": True, "hidden_recent": []}
 
 
 ###########
@@ -71,6 +73,8 @@ def load() -> dict:
         settings["library_view"] = "list"
     if settings["import_format"] not in ("iso", "wbfs", "rvz"):
         settings["import_format"] = "iso"
+    settings["hidden_recent"] = [name for name in settings["hidden_recent"]
+                                 if isinstance(name, str)]
     settings["parallel_covers"] = max(0, settings["parallel_covers"])
     return settings
 

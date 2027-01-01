@@ -177,6 +177,7 @@ def test_export_asks_for_an_iso_that_was_checked(tmp_path, window, sizes, monkey
     choose(monkeypatch, window, tmp_path / "a.iso")
     window.open_export()
     wait(window)  # it was checked first
+    settle(window.app)
     assert shown == [] and window.export_button.isVisible()
     window.export_button.click()
     window.show_game(None)
@@ -186,6 +187,7 @@ def test_export_asks_for_an_iso_that_was_checked(tmp_path, window, sizes, monkey
 
 def test_compressed_games_have_no_buttons_for_an_iso(tmp_path, window, sizes):  # noqa: F811
     compressed(tmp_path, sizes)
+    settle(window.app)
     for game in library.scan(tmp_path):
         remember(game, "a", "no_match")
     for game in library.scan(tmp_path):

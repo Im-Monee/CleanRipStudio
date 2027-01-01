@@ -15,7 +15,7 @@ from PySide6.QtGui import (QAction, QDesktopServices, QFont, QFontDatabase, QIco
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialogButtonBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                                QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import __version__, awake, card, config, diagnose, dropped, library, records, themes
 from .art import LogoView
@@ -268,6 +268,16 @@ class Window(QMainWindow):
                 entry.setShortcut(QKeySequence(keys))
             return entry
 
+        def group(menu: QMenu, name: str) -> None:
+            """A line and the name of the entries below it."""
+            menu.addSeparator()
+            title = QLabel(name)
+            title.setObjectName("group")
+            entry = QWidgetAction(menu)
+            entry.setDefaultWidget(title)
+            entry.setEnabled(False)  # the arrow keys skip it
+            menu.addAction(entry)
+
         file = self.menuBar().addMenu("&File")
         self.start_actions = [
             add(file, "&Import SD Card…", self.open_import,
@@ -289,19 +299,19 @@ class Window(QMainWindow):
         add(tools, "&Library…", self.open_library,
                 "All the games in a folder, with cover, details, duplicates, and Redump result",
                 "Ctrl+L")
-        tools.addSeparator()
-        add(tools, "&Export…", self.open_export,
+        group(tools, "Compressed Games")
+        add(tools, "&Export a Game…", self.open_export,
                 "Write a WBFS or RVZ copy of an ISO that was checked", "Ctrl+E")
         add(tools, "Export Se&veral Games…", self.open_copies_window,
                 "Write a WBFS or RVZ copy of many ISOs in the library at once")
         add(tools, "Restore I&SO…", self.open_restore,
                 "Turn an RVZ, WBFS, WIA, or CISO file back into an ISO")
-        tools.addSeparator()
+        group(tools, "Damaged Dumps")
         add(tools, "Find the &Damage…", self.open_diagnose,
                 "Show where a Wii dump is damaged")
         add(tools, "Re&pair Dump…", self.open_repair,
                 "Make one good ISO from two or more damaged dumps of the same disc")
-        tools.addSeparator()
+        group(tools, "Modified Copies")
         add(tools, "Convert &Region…", self.open_region,
                 "Write a copy of an ISO with a different region lock")
 
@@ -413,8 +423,19 @@ class Window(QMainWindow):
         recent.setSpacing(6)
         last = QLabel("Recently\nFinished")
         last.setObjectName("heading")
-        last.setFixedWidth(110)
-        recent.addWidget(last)
+        self.clear_button = button("Clear All", self.clear_recent)
+        self.clear_button.setObjectName("link")
+        self.clear_button.setToolTip("Remove every game from this row. No file is deleted.")
+        names = QWidget()
+        names.setFixedWidth(110)
+        column = QVBoxLayout(names)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(4)
+        column.addStretch()
+        column.addWidget(last)
+        column.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignLeft)
+        column.addStretch()
+        recent.addWidget(names)
         self.no_recent = QLabel("The last games that you merged or checked will be here.")
         self.no_recent.setObjectName("muted")
         self.no_recent.setFixedHeight(RECENT_COVER.height() + 12)
@@ -426,11 +447,12 @@ class Window(QMainWindow):
         recent.addWidget(self.recent_games, 1)
         self.recent: list[GameButton] = []
         for _ in range(RECENT):
-            game = GameButton(self.covers, RECENT_COVER, False)
+            game = GameButton(self.covers, RECENT_COVER, False, can_remove=True)
             policy = game.sizePolicy()
             policy.setRetainSizeWhenHidden(True)  # the others keep their width
             game.setSizePolicy(policy)
             game.clicked.connect(lambda _=False, game=game: self.show_finished(game.game))
+            game.removed.connect(lambda game: self.hide_recent([game]))
             self.recent.append(game)
             games.addWidget(game, 1)
 
@@ -687,18 +709,35 @@ class Window(QMainWindow):
         self.results[key] = outcome
         if not isinstance(outcome, (Cancelled, AlreadyThere)):
             self.finished.pop(key, None)
-            self.finished[key] = Finished(dump, outcome)
+            self.finished[key] = game = Finished(dump, outcome)
+            if str(game.place) in self.settings["hidden_recent"]:  # it is a recent one again
+                self.settings["hidden_recent"] = [
+                    name for name in self.settings["hidden_recent"] if name != str(game.place)]
+                self.save_settings()
 
     def last_games(self) -> list[Finished]:
         """The games of this session. If they are few, also the newest ones of the folder."""
-        found = list(self.finished.values())[::-1][:RECENT]
+        return self.recent_ones()[:RECENT]
+
+    def recent_ones(self) -> list[Finished]:
+        """All of them, without those that the user removed."""
+        hidden = set(self.settings["hidden_recent"])
+        found = list(self.finished.values())[::-1]
         there = {game.place for game in found}
-        for game in sorted(self.games, key=lambda game: -game.stamp[1]):
-            if len(found) == RECENT:
-                break
-            if game.outcome and game.path not in there:
-                found.append(Finished(game.as_dump(), game.outcome))
-        return found
+        found += [Finished(game.as_dump(), game.outcome)
+                  for game in sorted(self.games, key=lambda game: -game.stamp[1])
+                  if game.outcome and game.path not in there]
+        return [game for game in found if str(game.place) not in hidden]
+
+    def hide_recent(self, games: list[Finished]) -> None:
+        """Only from the row at the bottom. The files and their results stay."""
+        self.settings["hidden_recent"] = list(dict.fromkeys(
+            [*self.settings["hidden_recent"], *(str(game.place) for game in games)]))
+        self.save_settings()
+        self.show_home()
+
+    def clear_recent(self) -> None:
+        self.hide_recent(self.recent_ones())
 
     def problems(self) -> list[Finished]:
         """The games that are damaged, not in Redump, or without one of their discs."""
@@ -748,6 +787,7 @@ class Window(QMainWindow):
         last = self.last_games()
         self.no_recent.setVisible(not last)
         self.recent_games.setVisible(bool(last))
+        self.clear_button.setVisible(bool(last))
         for n, button in enumerate(self.recent):
             button.show_game(last[n] if n < len(last) else None)
             button.lock(busy)
@@ -1249,6 +1289,11 @@ class Window(QMainWindow):
         """The results with the old names are gone. The folder is read again after this."""
         for key in [key for key, game in self.finished.items() if game.place in moved]:
             del self.finished[key]
+        names = {str(old): str(new) for old, new in moved.items()}
+        if names.keys() & set(self.settings["hidden_recent"]):
+            self.settings["hidden_recent"] = [
+                names.get(name, name) for name in self.settings["hidden_recent"]]
+            self.save_settings()
         if self.shown and not self.cancel and moved.keys() & set(self.shown.parts):
             self.shown = None
 

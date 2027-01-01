@@ -126,7 +126,8 @@ def test_every_window_and_menu_entry_has_a_description(windows):
         assert window.description.text().endswith(".")
     for menu in windows[0].menuBar().actions():
         for entry in menu.menu().actions():
-            assert entry.isSeparator() or entry.toolTip() != entry.text().replace("&", "")
+            if not entry.isSeparator() and not isinstance(entry, gui.QWidgetAction):
+                assert entry.toolTip() != entry.text().replace("&", "")
 
 
 def test_long_paths_are_shortened_but_kept(app):

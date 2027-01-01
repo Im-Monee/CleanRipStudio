@@ -145,6 +145,7 @@ def _style(c: dict[str, str]) -> str:
         QMenu::item {{ border-radius: 4px; padding: 6px 28px 6px 14px; }}
         QMenu::item:selected {{ background: {c['fill']}; color: {c['on']}; }}
         QMenu::item:disabled {{ background: transparent; color: {c['muted']}; }}
+        QLabel#group {{ color: {c['muted']}; font-weight: 600; padding: 5px 14px 3px 11px; }}
         QMenu::separator {{ background: {c['border']}; height: 1px; margin: 5px 8px; }}
         QLineEdit {{ background: {c['base']}; border: 1px solid {c['border']};
             border-radius: 6px; padding: 6px 8px; }}

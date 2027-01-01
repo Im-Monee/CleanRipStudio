@@ -15,6 +15,9 @@ from .packs_dialog import PacksDialog
 from .widgets import Dialog, Switch, Text
 
 
+OFFLINE = "Internet access is off."
+
+
 class ThemeButton(QPushButton):
     """A small window in the colors of a theme, with its name."""
 
@@ -201,6 +204,19 @@ class SettingsDialog(Dialog):
             self.settings["parallel_covers"])))
         self.parallel.currentIndexChanged.connect(
             lambda: self.change("parallel_covers", self.parallel.currentData()))
+        # Above the buttons that do not work without the internet.
+        self.offline = QFrame()
+        self.offline.setObjectName("card")
+        row = QHBoxLayout(self.offline)
+        row.setContentsMargins(18, 12, 18, 12)
+        row.setSpacing(24)
+        self.offline_note = Text("Internet access is off, so nothing can be downloaded.", "name")
+        allow = QPushButton("Turn It On")
+        allow.setAutoDefault(False)
+        allow.clicked.connect(lambda: self.online.setChecked(True))
+        row.addWidget(self.offline_note, 1)
+        row.addWidget(allow)
+        self.offline.setVisible(not self.settings["online"])
         first = Card()
         first.add("Downloads at the Same Time", "How many covers the library downloads together. If "
                   "many are asked for at once, GameTDB may refuse some; they can be tried again.",
@@ -210,6 +226,7 @@ class SettingsDialog(Dialog):
             button = QPushButton("Download…")
             button.setAutoDefault(False)
             button.setEnabled(self.settings["online"])
+            button.setToolTip("" if self.settings["online"] else OFFLINE)
             button.clicked.connect(lambda _=False, system=system: self.get_all(system))
             self.pack_buttons.append(button)
             first.add(f"Everything for {name}", f"Every {name} cover and disc that GameTDB has, "
@@ -221,7 +238,7 @@ class SettingsDialog(Dialog):
         self.pictures_note = Text(style="muted")
         self.count_pictures()
         first.add("Saved Covers and Discs", self.pictures_note, self.pictures_button)
-        return self.page(first)
+        return self.page(self.offline, first)
 
     def results(self) -> QWidget:
         self.keep = Switch(self.settings["keep_results"])
@@ -274,6 +291,7 @@ class SettingsDialog(Dialog):
         """What the style sheet does not color."""
         for button, drawing in self.tabs:
             button.setIcon(icon(drawing, themes.color("accent").name()))
+        self.offline_note.setStyleSheet(f"color: {themes.color('warn').name()}")
         dark = themes.is_dark(self.main.app, self.settings["theme"])
         for look in self.looks.values():
             look.dark = dark
@@ -283,6 +301,9 @@ class SettingsDialog(Dialog):
         self.change("online", on)
         for button in self.pack_buttons:
             button.setEnabled(on)
+            button.setToolTip("" if on else OFFLINE)
+        self.offline.setVisible(not on)
+        self.fit()
 
     def get_all(self, system: str) -> None:
         self.main.open_window(PacksDialog, lambda: PacksDialog(self.main, system))

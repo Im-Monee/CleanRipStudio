@@ -27,6 +27,7 @@ ROW = 46  # the height of a row with such a cover
 ATTENTION_COVER, RECENT_COVER = QSize(37, 52), QSize(52, 72)
 ROW_COVER = QSize(110, 153)  # when every game is checked
 GET_COVER = "Download the cover from GameTDB"
+REMOVE = "Remove from this row. No file is deleted."
 COVER = (160, 224)  # of the game in the card
 RECENT = 5  # games at the bottom
 
@@ -309,8 +310,12 @@ class Finished:
 class GameButton(QPushButton):
     """A cover, the name of the game, and its result. A click shows more about it."""
 
-    def __init__(self, covers: SmallCovers, cover: QSize, badge: bool):
+    removed = Signal(object)  # Finished: a click on its X
+
+    def __init__(self, covers: SmallCovers, cover: QSize, badge: bool, can_remove: bool = False):
         super().__init__()
+        self.can_remove = can_remove
+        self.pressed_x = self.on_x = False
         self.covers, self.cover, self.badge = covers, cover, badge
         self.locked = False  # a click does nothing, but the cover can be downloaded
         self.pressed_arrow = self.on_arrow = False
@@ -336,16 +341,20 @@ class GameButton(QPushButton):
     def cover_place(self) -> QRect:
         return QRect(QPoint(4, (self.height() - self.cover.height()) // 2), self.cover)
 
+    def x_place(self) -> QRect:
+        """In the corner, above the name. Empty if the game cannot be removed."""
+        return QRect(self.width() - 20, 0, 20, 18) if self.can_remove and self.game else QRect()
+
     def arrow_at(self, point: QPoint) -> bool:
         return (self.game is not None and self.cover_place().contains(point)
                 and self.covers.offers(self.game.dump.header.game_id))
 
-    def point(self, on_arrow: bool) -> None:
-        """The mouse is on the arrow, or not."""
-        self.on_arrow = on_arrow
-        self.setCursor(Qt.CursorShape.ArrowCursor if self.locked and not on_arrow
+    def point(self, on_arrow: bool, on_x: bool = False) -> None:
+        """The mouse is on the arrow, on the X, or on none of them."""
+        self.on_arrow, self.on_x = on_arrow, on_x
+        self.setCursor(Qt.CursorShape.ArrowCursor if self.locked and not (on_arrow or on_x)
                        else Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(GET_COVER if on_arrow else self.game.dump.title if self.game else "")
+        self.setToolTip(GET_COVER if on_arrow else REMOVE if on_x else self.game.dump.title if self.game else "")
         self.update()
 
     def on_cover(self, game_id: str) -> None:
@@ -355,25 +364,40 @@ class GameButton(QPushButton):
             self.update()
 
     def hitButton(self, point: QPoint) -> bool:
-        return not self.locked and not self.arrow_at(point) and super().hitButton(point)
+        return not (self.locked or self.arrow_at(point) or self.x_place().contains(point)
+                    ) and super().hitButton(point)
 
     def mousePressEvent(self, event) -> None:
         self.pressed_arrow = (event.button() == Qt.MouseButton.LeftButton
                               and self.arrow_at(event.position().toPoint()))
-        if not self.pressed_arrow:
+        self.pressed_x = (event.button() == Qt.MouseButton.LeftButton
+                          and self.x_place().contains(event.position().toPoint()))
+        if not (self.pressed_arrow or self.pressed_x):
             super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        if not self.pressed_arrow:
+        point = event.position().toPoint()
+        if self.pressed_x:
+            if self.x_place().contains(point):
+                self.removed.emit(self.game)
+        elif not self.pressed_arrow:
             super().mouseReleaseEvent(event)
-        elif self.arrow_at(event.position().toPoint()):
+        elif self.arrow_at(point):
             self.covers.download(self.game.dump.header.game_id)
-        self.pressed_arrow = False
+        self.pressed_arrow = self.pressed_x = False
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Delete and self.can_remove and self.game:
+            self.removed.emit(self.game)
+        else:
+            super().keyPressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
         super().mouseMoveEvent(event)
-        if (now := self.arrow_at(event.position().toPoint())) != self.on_arrow:
-            self.point(now)
+        point = event.position().toPoint()
+        now = self.arrow_at(point), self.x_place().contains(point)
+        if now != (self.on_arrow, self.on_x):
+            self.point(*now)
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
@@ -401,6 +425,11 @@ class GameButton(QPushButton):
             p.setBrush(themes.color("chosen"))
             p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
         self.covers.draw(p, self.cover_place(), self.game.dump.header.game_id, self.on_arrow)
+        if self.can_remove:
+            p.setPen(QPen(themes.color("text" if self.on_x else "muted"), 1.5))
+            middle = QPointF(self.x_place().center()) + QPointF(0.5, 0.5)
+            for side in (-1, 1):
+                p.drawLine(middle + QPointF(-3.3, -3.3 * side), middle + QPointF(3.3, 3.3 * side))
         text, state = self.game.words
         left = self.cover.width() + 15
         name = QFont(self.font())
@@ -577,6 +606,7 @@ class GameCard(Card):
         self.state = QLabel()
         self.state.setObjectName("muted")
         self.actions: list[QPushButton] = []
+        self.wanted: list[QPushButton] = []  # those that the game in the card needs
         self.more = QPushButton("More")
         self.more.setMenu(QMenu(self.more))
         self.cancel_button = QPushButton("Cancel")
@@ -595,7 +625,7 @@ class GameCard(Card):
         right.addWidget(self.bar)
         right.addLayout(self.row)
         game = QWidget()
-        both = QHBoxLayout(game)
+        both = self.both = QHBoxLayout(game)
         both.setContentsMargins(0, 0, 0, 0)
         both.setSpacing(22)
         both.addWidget(self.art, 0, Qt.AlignmentFlag.AlignTop)
@@ -615,8 +645,19 @@ class GameCard(Card):
         self.actions.append(button)
 
     def show_actions(self, wanted: list[QPushButton]) -> None:
-        """The first ones as buttons, and the rest in a menu if there are too many."""
-        few = wanted if len(wanted) <= 3 else wanted[:2]
+        """The first ones as buttons, and the rest in a menu if there is no room for them."""
+        self.wanted = wanted
+        for button in (*self.actions, self.more, self.close_button):
+            button.ensurePolished()
+        inside = self.column.contentsMargins()
+        room = (self.width() - inside.left() - inside.right() - self.art.sizeHint().width()
+                - self.both.spacing() - self.close_button.sizeHint().width())
+
+        def fits(buttons: list[QPushButton]) -> bool:
+            return sum(one.sizeHint().width() + self.row.spacing() for one in buttons) <= room
+        few = wanted
+        while few and not fits(few if few is wanted else [*few, self.more]):
+            few = few[:-1]
         for button in self.actions:
             button.setVisible(button in few)
         menu = self.more.menu()
@@ -626,6 +667,10 @@ class GameCard(Card):
             entry.setEnabled(button.isEnabled())
             entry.triggered.connect(lambda _=False, button=button: button.click())
         self.more.setVisible(len(few) < len(wanted))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.show_actions(self.wanted)
 
 
 class AttentionCard(Card):
@@ -694,12 +739,11 @@ class Activity(QPushButton):
         self.name, self.text_note = name, note
         self.setObjectName("start")
         self.setAccessibleName(title)
-        self.setMinimumHeight(70)
+        self.setMinimumHeight(74)
         self.setMaximumHeight(92)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.clicked.connect(lambda: action())
-        self.picture, self.note = QLabel(), QLabel()
-        self.note.setObjectName("muted")
+        self.picture, self.note = QLabel(), Text(style="muted")  # two lines on a small screen
         heading = QLabel(title)
         heading.setObjectName("heading")
         texts = QVBoxLayout()

@@ -259,6 +259,9 @@ def window(tmp_path, monkeypatch):
     window.gui, window.shown_dialogs = gui, []
     monkeypatch.setattr(gui.SummaryDialog, "exec",
                         lambda dialog: window.shown_dialogs.append(dialog.windowTitle()))
+    gui.use_inter(app)
+    window.use_theme()
+    window.setMinimumSize(1180, 780)  # the screen of the tests has only 800 x 600
     window.show()
     yield window
     window.close()

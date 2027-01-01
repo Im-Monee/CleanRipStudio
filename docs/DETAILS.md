@@ -12,7 +12,8 @@ last five games. The full list is only in the library.
 * **Needs Your Attention** shows the games that are damaged or not in Redump, each with a button for
   the next step.
 * **Recently Finished** has the last games that were merged or checked. Click a game to see its result
-  and what you can do with it.
+  and what you can do with it. The X of a game removes it from the row, and *Clear All* removes all of
+  them. The files and their results stay, and a game that you check again comes back.
 * **Merge a Dump** finds the dumps in a folder. If there is more than one, you choose the ones to merge.
 
 ### Drag and drop
@@ -199,7 +200,7 @@ that was modified, trimmed, or converted to another region is not in Redump.
 
 ## Export
 
-*Tools > Export*. An ISO that has not been checked yet is checked first.
+*Tools > Export a Game*. An ISO that has not been checked yet is checked first.
 
 * **WBFS** is for USB loaders on the Wii. It is not available for GameCube games.
 * **RVZ** is for the Dolphin emulator.
