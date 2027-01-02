@@ -1,5 +1,8 @@
 import hashlib
+import itertools
+import os
 import sys
+import time
 import zlib
 
 import pytest
@@ -7,6 +10,7 @@ import pytest
 from cleanripstudio import cli, config, dump, merge, online, records, region
 
 ID = b"SB4P01"
+DATES = itertools.count(time.time_ns(), 1_000_000)
 
 
 @pytest.fixture(autouse=True)
@@ -365,6 +369,7 @@ def disc_image(path, system="wii", code=2, size=SIZE):
     data[offset:offset + 4] = code.to_bytes(4, "big")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+    os.utime(path, ns=(date := next(DATES), date))  # Windows gives quick files the same one
     return bytes(data)
 
 

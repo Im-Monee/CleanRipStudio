@@ -72,7 +72,7 @@ def restore(game: Game, target: Path, progress: Progress = lambda stage, value: 
         if cancel.is_set():
             raise Cancelled
         temp.replace(target)
-        records.remember(file_stamp(target), game.header.game_id,
+        records.remember(file_stamp(target), game.header,
                          records.Record(hashes, redump.status, redump.name))
         return Result(target, hashes, None, redump, (), file_stamp(target))
     except OSError as error:

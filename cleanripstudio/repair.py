@@ -438,7 +438,7 @@ def repair(dumps: list[Dump], target: Path, progress: Progress = lambda stage, v
             raise Cancelled
         temp.replace(target)
         stamp = file_stamp(target)
-        records.remember(stamp, header.game_id, records.Record(hashes, found.status, found.name))
+        records.remember(stamp, header, records.Record(hashes, found.status, found.name))
         taken = [0] * len(dumps)
         for block in different:
             taken[use.get(block, 0)] += min(BLOCK, size - block * BLOCK)

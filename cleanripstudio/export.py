@@ -237,7 +237,7 @@ def export(result: Result, target: Path, progress: Progress = lambda stage, valu
             raise HashMismatch("The copy does not hold the same game, so it was deleted. "
                                "The ISO was not changed.")
         temp.replace(target)
-        remember(file_stamp(target), read_header(iso).game_id,
+        remember(file_stamp(target), read_header(iso),
                  Record(found, result.redump.status, result.redump.name))
         return Export(target, size_now, size)
     except OSError as error:

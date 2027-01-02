@@ -96,7 +96,7 @@ def test_details_command(tmp_path, sizes, gametdb, capsys, monkeypatch):
 
 
 def remember(game, sha1, status="match"):
-    records.remember(game.stamp, game.header.game_id,
+    records.remember(game.stamp, game.header,
                      records.Record({"crc32": "0", "sha1": sha1}, status))
 
 

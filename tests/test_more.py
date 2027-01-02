@@ -15,7 +15,7 @@ from test_tools import compressed
 
 
 def remember(game, status="match", name="", **hashes):
-    records.remember(game.stamp, game.header.game_id, records.Record(
+    records.remember(game.stamp, game.header, records.Record(
         hashes or {"crc32": "0", "md5": "0", "sha1": game.path.stem.lower()}, status, name))
 
 

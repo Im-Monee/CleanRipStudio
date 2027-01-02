@@ -3,6 +3,7 @@
 import hashlib
 import json
 import shutil
+import sys
 import zlib
 
 import pytest
@@ -263,8 +264,11 @@ def window(tmp_path, monkeypatch):
     window.use_theme()
     window.setMinimumSize(1180, 780)  # the screen of the tests has only 800 x 600
     window.show()
+    errors = []  # Qt only prints an error in a slot, and the test would go on
+    monkeypatch.setattr(sys, "excepthook", lambda kind, error, trace: errors.append(error))
     yield window
     window.close()
+    assert errors == []
 
 
 def wait(window):

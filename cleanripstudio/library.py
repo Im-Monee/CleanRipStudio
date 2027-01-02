@@ -131,7 +131,7 @@ def _read(path: Path, known: dict[str, records.Record]) -> Game | None:
     if not header.system:
         return None
     stamp = file_stamp(path)
-    game = Game(path, kind, header, stamp, 0, records.find(known, stamp, header.game_id))
+    game = Game(path, kind, header, stamp, 0, records.find(known, stamp, header))
     game.size = sum(file.stat().st_size for file in game.files)
     return game
 
@@ -242,7 +242,7 @@ def _look_up(game: Game, hashes: dict[str, str], progress: Progress, online: boo
     progress("redump", 0)
     redump = check_redump(hashes, game.header.system, game.path.parent, online)
     game.record = records.Record(hashes, redump.status, redump.name)
-    records.remember(game.stamp, game.header.game_id, game.record)
+    records.remember(game.stamp, game.header, game.record)
 
 
 def check(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
@@ -281,7 +281,7 @@ def verify(game: Game, progress: Progress, cancel: Event, online: bool) -> None:
             hashes = {}  # it was readable the last time
         if known and (not hashes or any(hashes[k] != known[k] for k in hashes.keys() & known)):
             game.record = records.Record(known, "damaged", game.record.name)
-            records.remember(game.stamp, game.header.game_id, game.record)
+            records.remember(game.stamp, game.header, game.record)
             raise game.outcome
         _look_up(game, {**known, **hashes}, progress, online)
     except OSError as error:

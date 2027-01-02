@@ -209,7 +209,7 @@ def run_all(jobs: list[Job], progress: Progress, cancel: Event, online: bool,
         except Exception as error:  # shown to the user
             job.outcome = error
         if isinstance(job.outcome, Result):
-            remember(job.outcome.stamp, job.dump.header.game_id, Record(
+            remember(job.outcome.stamp, job.dump.header, Record(
                 job.outcome.hashes, job.outcome.redump.status, job.outcome.redump.name))
             if job.kind:
                 try:

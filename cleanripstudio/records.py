@@ -1,6 +1,6 @@
 """Remember the checksums and the Redump result of files that were checked.
 
-A file is known by its size, date and game ID, so it can be renamed or moved.
+A file is known by its size, date and disc, so it can be renamed or moved.
 The checksums are always saved, because Verify Files needs them. The Redump results are
 saved only if the user wants that. If not, they are gone when the program closes.
 """
@@ -12,6 +12,7 @@ import threading
 from dataclasses import asdict, dataclass
 
 from . import config
+from .dump import DiscHeader
 
 _lock = threading.RLock()
 _session: dict[str, Record] = {}  # what was checked since the program started
@@ -40,8 +41,12 @@ def _file():
     return config.config_file().with_name("checked.json")
 
 
-def _key(stamp: tuple[int, int], game_id: str) -> str:
-    return f"{stamp[0]}-{stamp[1]}-{game_id}"
+def _key(stamp: tuple[int, int], header: DiscHeader) -> str:
+    """All discs and versions of a game share its ID and often the size, and files from an
+    archive can share the date, too."""
+    key = f"{stamp[0]}-{stamp[1]}-{header.game_id}"
+    disc = header.disc_number, header.version
+    return key if disc == (1, 0) else f"{key}-{disc[0]}-{disc[1]}"
 
 
 def _read() -> dict[str, Record]:
@@ -73,13 +78,13 @@ def load() -> dict[str, Record]:
         return saved | _session
 
 
-def find(known: dict[str, Record], stamp: tuple[int, int], game_id: str) -> Record | None:
-    return known.get(_key(stamp, game_id))
+def find(known: dict[str, Record], stamp: tuple[int, int], header: DiscHeader) -> Record | None:
+    return known.get(_key(stamp, header))
 
 
-def remember(stamp: tuple[int, int], game_id: str, record: Record) -> None:
+def remember(stamp: tuple[int, int], header: DiscHeader, record: Record) -> None:
     with _lock:
-        _session[_key(stamp, game_id)] = record
+        _session[_key(stamp, header)] = record
         _write(_read() | _session, config.load()["keep_results"])
 
 

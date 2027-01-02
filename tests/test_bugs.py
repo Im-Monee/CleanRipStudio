@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -151,3 +152,18 @@ def test_enter_in_the_search_opens_nothing(tmp_path, window, sizes, monkeypatch)
     QTest.keyClick(dialog.search, Qt.Key.Key_Return)
     assert not opened and dialog.isVisible()
     dialog.close()
+
+
+def test_discs_with_the_same_date_are_not_confused(tmp_path, sizes):
+    """They share the ID and the size, and the files of an archive can share the date."""
+    for name, place, value in (("one", 6, 0), ("two", 6, 1), ("new", 7, 1)):
+        data = bytearray(disc_image(tmp_path / f"{name}.iso"))
+        data[place] = value
+        (tmp_path / f"{name}.iso").write_bytes(data)
+        os.utime(tmp_path / f"{name}.iso", (1, 1))
+    games = {game.title: game for game in library.scan(tmp_path)}
+    library.check(games["one"], lambda *_: None, threading.Event(), False)
+    games = {game.title: game for game in library.scan(tmp_path)}
+    assert games["one"].record and not games["two"].record and not games["new"].record
+    library.verify(games["two"], lambda *_: None, threading.Event(), False)
+    assert not games["two"].damaged
